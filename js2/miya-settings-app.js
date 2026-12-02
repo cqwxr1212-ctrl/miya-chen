@@ -3023,6 +3023,9 @@
           return;
         }
         showPanel(target);
+        if (target === 'miya-st-panel-cloud' && global.miyaCloudBackup) {
+          global.miyaCloudBackup.onPanelOpen();
+        }
         if (target === 'miya-st-panel-storage') {
           requestAnimationFrame(renderStoragePanel);
         }
@@ -3448,6 +3451,8 @@
     open: openSettingsApp,
     close: closeSettingsApp,
     toast: toast,
+    restoreBackupPayload: restoreBackupPayload,
+    collectLocalStorageForBackup: collectLocalStorageForBackup,
     refreshApiFab: refreshApiFabLists,
     syncApiFab: syncApiFabVisibility,
     holdKeepAliveForMedia: holdKeepAliveForForegroundMedia,

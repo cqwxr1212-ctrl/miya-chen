@@ -1987,3 +1987,26 @@
   cursor: pointer;
 }
 
+
+/* 云端备份 · 数据管理面板 */
+.miya-settings-app .st-cloud-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.miya-settings-app .st-cloud-row .st-foot-btn {
+  flex: 1;
+  padding: 12px 10px;
+}
+.miya-settings-app .st-cloud-status {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.03);
+  font-family: 'Inter', sans-serif;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--st-text-tertiary);
+  white-space: pre-wrap;
+  word-break: break-all;
+}

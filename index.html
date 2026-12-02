@@ -32,7 +32,7 @@
   <link rel="stylesheet" href="css/miya-desk-wg-custom.css?v=4">
   <link rel="stylesheet" href="css/miya-apps.css?v=30">
   <link rel="stylesheet" href="css/miya-vault.css?v=5">
-  <link rel="stylesheet" href="css/miya-settings.css?v=19">
+  <link rel="stylesheet" href="css/miya-settings.css?v=20">
   <link rel="stylesheet" href="css/miya-worldbook.css?v=4">
   <link rel="stylesheet" href="css/miya-contacts.css?v=3">
   <link rel="stylesheet" href="css/miya-music.css?v=17">
@@ -1406,6 +1406,17 @@
           <svg class="st-io-arrow" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
         </button>
 
+        <button type="button" class="st-io-card" data-st-nav="miya-st-panel-cloud">
+          <div class="st-io-icon st-io-icon--export">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H7a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5a4.75 4.75 0 0 1-.5 9.5Z"/><path d="M12 15V9"/><path d="m9 12 3-3 3 3"/></svg>
+          </div>
+          <div>
+            <div class="st-io-title">云端备份</div>
+            <div class="st-io-desc">GitHub 私有仓库 · 文字数据</div>
+          </div>
+          <svg class="st-io-arrow" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+
         <div class="st-section-label">存储</div>
         <button type="button" class="st-feature-card st-feature-card--clickable" data-st-nav="miya-st-panel-storage">
           <div class="st-deco-number">02</div>
@@ -1862,6 +1873,95 @@
           <div class="ins-storage-actions" id="miya-st-storage-clear"></div>
         </div>
       </div>
+
+      <div class="ins-vault-panel" id="miya-st-panel-cloud" data-panel-title="云端备份">
+        <div class="st-form">
+          <p class="st-form-hint">把本机数据备份到自己的 GitHub 私有仓库。轻量模式只备份文字（对话、总结、角色记忆、世界书、设置）；完整模式额外带上手机装饰，可选择聊天图片与音乐，并按内容增量上传。</p>
+          <p class="st-form-hint">注意：备份包含 API 密钥与全部聊天内容，请务必使用私有仓库，建议设置加密口令。</p>
+
+          <section class="st-form-section">
+            <h4 class="st-form-section__title">仓库</h4>
+            <div class="st-form-card ins-form-block">
+              <label class="ins-field-label" for="miya-cb-repo">仓库 owner/repo</label>
+              <input type="text" class="ins-text-input" id="miya-cb-repo" placeholder="your-name/miya-backup" autocomplete="off" spellcheck="false">
+              <label class="ins-field-label" for="miya-cb-branch">分支</label>
+              <input type="text" class="ins-text-input" id="miya-cb-branch" placeholder="main" autocomplete="off" spellcheck="false">
+              <label class="ins-field-label" for="miya-cb-path">文件路径</label>
+              <input type="text" class="ins-text-input" id="miya-cb-path" placeholder="miya-backup/latest.json" autocomplete="off" spellcheck="false">
+              <label class="ins-field-label" for="miya-cb-token">访问令牌 PAT</label>
+              <input type="password" class="ins-text-input" id="miya-cb-token" placeholder="github_pat_…" autocomplete="off">
+              <p class="st-form-hint">fine-grained token，只授予该私有仓库的 Contents: Read and write。令牌只存本机，不会写进备份文件。</p>
+            </div>
+          </section>
+
+          <section class="st-form-section">
+            <h4 class="st-form-section__title">备份模式</h4>
+            <div class="st-form-card ins-form-block">
+              <label class="ins-field-label" for="miya-cb-mode">模式</label>
+              <select class="ins-select" id="miya-cb-mode">
+                <option value="text">轻量 · 仅文字（对话 / 设置 / 世界书）</option>
+                <option value="full">完整 · 文字 + 手机装饰（增量上传）</option>
+                <option value="pack">打包 · 全量 ZIP（恢复快）</option>
+              </select>
+              <div id="miya-cb-full-opts" hidden>
+                <label class="ins-field-label" for="miya-cb-full-path">完整模式清单路径</label>
+                <input type="text" class="ins-text-input" id="miya-cb-full-path" placeholder="miya-backup/full/manifest.json" autocomplete="off" spellcheck="false">
+                <div class="st-toggle-in-form">
+                  <strong>手机装饰（壁纸 / 图标 / 深入角色手机）</strong>
+                  <button type="button" class="ins-toggle is-on" id="miya-cb-scope-theme" role="switch" aria-checked="true"></button>
+                </div>
+                <div class="st-toggle-in-form">
+                  <strong>聊天图片</strong>
+                  <button type="button" class="ins-toggle" id="miya-cb-scope-chat" role="switch" aria-checked="false"></button>
+                </div>
+                <div class="st-toggle-in-form">
+                  <strong>本地音乐与提示音</strong>
+                  <button type="button" class="ins-toggle" id="miya-cb-scope-media" role="switch" aria-checked="false"></button>
+                </div>
+                <p class="st-form-hint">完整模式按内容去重：只上传新增或变化的文件；全部没变时会提示「无需更新」，不会产生提交。首次上传较慢，之后很快。</p>
+              </div>
+              <div id="miya-cb-pack-opts" hidden>
+                <label class="ins-field-label" for="miya-cb-pack-path">打包清单路径</label>
+                <input type="text" class="ins-text-input" id="miya-cb-pack-path" placeholder="miya-backup/pack/manifest.json" autocomplete="off" spellcheck="false">
+                <p class="st-form-hint">整包压成一个 ZIP，按 10MB 分卷上传；恢复时只需下载 1~N 个分卷再本地解压，比逐张拉取快很多。下载时状态区会显示进度，网络慢也不会中途放弃。数据量大时建议用增量模式。</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="st-form-section">
+            <h4 class="st-form-section__title">加密与自动化</h4>
+            <div class="st-form-card ins-form-block">
+              <label class="ins-field-label" for="miya-cb-pass">加密口令（可选）</label>
+              <input type="password" class="ins-text-input" id="miya-cb-pass" placeholder="留空则不加密" autocomplete="off">
+              <p class="st-form-hint">用 AES-GCM 加密整份备份，恢复时需输入同一口令；加密需要 HTTPS 或 localhost 环境。</p>
+              <label class="ins-field-label" for="miya-cb-auto">自动备份</label>
+              <select class="ins-select" id="miya-cb-auto">
+                <option value="0">关闭</option>
+                <option value="30">每 30 分钟检查一次</option>
+                <option value="60">每 1 小时检查一次</option>
+                <option value="180">每 3 小时检查一次</option>
+                <option value="720">每 12 小时检查一次</option>
+              </select>
+              <p class="st-form-hint">只在本机数据有变化时才上传，避免产生空提交。</p>
+            </div>
+          </section>
+
+          <button type="button" class="st-save-btn ins-chip ins-chip--gold ins-chip--block" id="miya-cb-save">保存配置</button>
+          <div class="st-cloud-row">
+            <button type="button" class="st-foot-btn" id="miya-cb-now">立即备份</button>
+            <button type="button" class="st-foot-btn" id="miya-cb-restore">从云端恢复</button>
+          </div>
+          <div class="st-cloud-row">
+            <button type="button" class="st-foot-btn" id="miya-cb-clear">清空云端配置</button>
+          </div>
+          <div class="st-cloud-row">
+            <button type="button" class="st-foot-btn" id="miya-cb-reset">重置云端备份</button>
+          </div>
+          <p class="st-form-hint">「重置云端备份」会删除云端三套备份文件；可选丢弃历史以回收仓库体积。重置后重新点「立即备份」就会上传一份全新的。</p>
+          <p class="st-cloud-status" id="miya-cb-status">未配置云端备份。</p>
+        </div>
+      </div>
+
     </div>
 
     <input type="file" class="ins-file" id="miya-st-backup-file" accept=".zip,.json,application/zip,application/json" multiple>
@@ -6772,7 +6872,8 @@
   <script defer src="js1/miya-beautify-app.js?v=26"></script>
   <script defer src="js2/miya-msg-sound.js?v=1"></script>
   <script defer src="js2/miya-image-gen.js?v=4"></script>
-  <script defer src="js2/miya-settings-app.js?v=52"></script>
+  <script defer src="js2/miya-settings-app.js?v=53"></script>
+  <script defer src="js2/miya-cloud-backup.js?v=4"></script>
   <script defer src="js1/miya-contacts-store.js?v=2"></script>
   <script defer src="js1/miya-contacts-relationship-store.js?v=2"></script>
   <script defer src="js2/miya-gbk-decode.js?v=1"></script>
@@ -6781,7 +6882,7 @@
   <script defer src="js2/tavern-activation/core.js?v=1"></script>
   <script defer src="js2/miya-tavern-activation.js?v=1"></script>
   <script defer src="js2/miya-tavern-card-import.js?v=5"></script>
-  <script defer src="js1/miya-contacts-app.js?v=5"></script>
+  <script defer src="js1/miya-contacts-app.js?v=6"></script>
   <script defer src="js2/miya-worldbook-store.js?v=8"></script>
   <script defer src="js2/miya-worldbook-matcher.js?v=4"></script>
   <script defer src="js2/miya-worldbook-prompt.js?v=11"></script>

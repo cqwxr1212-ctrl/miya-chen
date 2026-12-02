@@ -601,14 +601,14 @@
     $('miya-ct-back').addEventListener('click', closeContactsApp);
     $('miya-ct-add').addEventListener('click', function () { clearPendingImport(); fillEditor(null); });
     $('miya-ct-card-import').addEventListener('click', function () {
-      var lic = global.miyaTavernActivation;
-      if (!lic || !lic.ensureLicensed) {
-        $('miya-ct-card-file').click();
-        return;
-      }
-      lic.ensureLicensed().then(function (ok) {
-        if (ok) $('miya-ct-card-file').click();
-      });
+      /*
+       * 自部署解锁：跳过酒馆卡导入的设备激活校验。
+       * 原逻辑（如需恢复，把下面这一行替换回本注释里的旧代码）：
+       *   var lic = global.miyaTavernActivation;
+       *   if (!lic || !lic.ensureLicensed) { $('miya-ct-card-file').click(); return; }
+       *   lic.ensureLicensed().then(function (ok) { if (ok) $('miya-ct-card-file').click(); });
+       */
+      $('miya-ct-card-file').click();
     });
     $('miya-ct-doc-import').addEventListener('click', function () { $('miya-ct-doc-file').click(); });
     $('miya-ct-editor-back').addEventListener('click', closeEditor);
