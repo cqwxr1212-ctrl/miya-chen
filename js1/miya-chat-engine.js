@@ -3251,13 +3251,22 @@
         return !!(normalizeBaseUrl(sec.baseUrl) && String(sec.apiKey || '').trim() && String(sec.model || '').trim());
     }
 
-    function fetchChatCompletion(url, headers, payload, attempt) {
+    function fetchChatCompletion(url, headers, payload, attempt, signal) {
         var tryNo = Math.max(1, Number(attempt) || 1);
-        return fetch(url, {
+        if (signal && signal.aborted) return Promise.reject(new Error('chat_aborted'));
+        var init = {
             method: 'POST',
             headers: headers,
             body: JSON.stringify(payload)
-        })
+        };
+        if (signal) init.signal = signal;
+        return fetch(url, init)
+            .catch(function (e) {
+                if ((e && e.name === 'AbortError') || (signal && signal.aborted)) {
+                    throw new Error('chat_aborted');
+                }
+                throw e;
+            })
             .then(function (r) {
                 if (!r.ok) {
                     return r.text().then(function (t) {
@@ -3269,9 +3278,15 @@
             .then(function (data) {
                 var replyRaw = extractReplyContent(data);
                 if (!replyRaw && tryNo < CHAT_COMPLETION_MAX_ATTEMPTS) {
-                    return fetchChatCompletion(url, headers, payload, tryNo + 1);
+                    return fetchChatCompletion(url, headers, payload, tryNo + 1, signal);
                 }
                 return { data: data, replyRaw: replyRaw };
+            })
+            .catch(function (e) {
+                if ((e && e.name === 'AbortError') || (signal && signal.aborted)) {
+                    throw new Error('chat_aborted');
+                }
+                throw e;
             });
     }
 
@@ -3722,6 +3737,8 @@
     }
 
     var replyInFlight = Object.create(null);
+    /* 每个会话进行中的请求：用于「停止生成」 */
+    var chatAborters = Object.create(null);
 
     function acquireChatApi(chatId) {
         var id = String(chatId || '');
@@ -3743,6 +3760,16 @@
 
     function isReplyInFlight(chatId) {
         return isChatApiBusy(chatId);
+    }
+
+    function abortChat(chatId) {
+        var id = String(chatId || '');
+        var a = id ? chatAborters[id] : null;
+        if (!a) return false;
+        try {
+            a.abort();
+        } catch (e) {}
+        return true;
     }
 
     function buildLocalTokenUsage(built, replyRaw) {
@@ -3784,11 +3811,21 @@
             return Promise.reject(new Error('api_not_configured'));
         }
 
+        var abortKey = String(chatId || '');
+        var aborter = null;
+        try {
+            if (typeof AbortController === 'function') aborter = new AbortController();
+        } catch (eAborter) {
+            aborter = null;
+        }
+        if (aborter) chatAborters[abortKey] = aborter;
+
         var persistUser = options.skipUserMessage
             ? Promise.resolve()
             : store.addMessage(chatId, { role: 'user', content: text });
 
         function clearInFlight() {
+            if (aborter && chatAborters[abortKey] === aborter) delete chatAborters[abortKey];
             releaseChatApi(chatId);
         }
 
@@ -3869,7 +3906,7 @@
                     messages: built.messages,
                     temperature: slice.temperature
                 };
-                return fetchChatCompletion(url, reqHeaders, reqPayload, 1).then(function (completion) {
+                return fetchChatCompletion(url, reqHeaders, reqPayload, 1, aborter ? aborter.signal : null).then(function (completion) {
                     if (!completion.replyRaw) throw new Error('empty_reply');
                     completion._usedSecondaryApi = !!usedSecondary;
                     return completion;
@@ -3878,6 +3915,7 @@
 
             var primarySlice = resolveChatApiSlice(cfg, false);
             return callWithSlice(primarySlice, false).catch(function (err) {
+                if (err && (err.message === 'chat_aborted' || err.name === 'AbortError')) throw err;
                 if (!cfg.fallbackToSecondary || !hasSecondaryApiConfigured(cfg)) throw err;
                 return callWithSlice(resolveChatApiSlice(cfg, true), true);
             }).then(function (completion) {
@@ -4713,6 +4751,7 @@
         releaseChatApi: releaseChatApi,
         isChatApiBusy: isChatApiBusy,
         isReplyInFlight: isReplyInFlight,
+        abortChat: abortChat,
         estimateTokensFromText: estimateTokensFromText,
         estimateTokensFromCharCount: estimateTokensFromCharCount,
         estimateMessagesTokens: estimateMessagesTokens,

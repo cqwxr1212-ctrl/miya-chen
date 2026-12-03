@@ -1739,3 +1739,12 @@
 .xw-status__mini:active {
   background: #f2f2f7;
 }
+
+
+/* 生成中：停止按钮（线下发送键） */
+.xw-writer__go.is-stop,
+.xw-journal-writer__send.is-stop {
+  color: #e05a5a;
+}
+
+.xw-writer__go.is-stop svg rect, .xw-journal-writer__send.is-stop svg rect { fill: currentColor; stroke: none; }

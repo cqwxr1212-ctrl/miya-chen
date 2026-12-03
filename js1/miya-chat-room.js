@@ -68,6 +68,7 @@
   var state = {
     chatId: null,
     sending: false,
+    sendEpoch: 0,
     awaitingAssistantReply: false,
     showTypingIndicator: false,
     revealTimers: [],
@@ -321,7 +322,11 @@
     '<polygon fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" points="18,5 18.7,6.5 20,7 18.7,7.5 18,9 17.3,7.5 16,7 17.3,6.5"/>' +
     '<polygon fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" points="6.5,16.5 7.1,17.6 8,18 7.1,18.4 6.5,19.5 5.9,18.4 5,18 5.9,17.6"/>' +
     '</svg>';
-  var COMPOSE_PLUS_SVG =
+  var AI_STOP_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+  '<rect x="7" y="7" width="10" height="10" rx="2.2" fill="currentColor"/>' +
+  '</svg>';
+var COMPOSE_PLUS_SVG =
     '<svg viewBox="0 0 24 24" aria-hidden="true">' +
     '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>' +
     '</svg>';
@@ -3384,9 +3389,28 @@
     var toolsToggle = $('qq-room-tools-toggle');
     var send = $('qq-room-send');
     if (input) input.disabled = !!disabled;
-    if (ai) ai.disabled = !!disabled;
+    if (ai) ai.disabled = !!disabled && !state.sending;
     if (toolsToggle) toolsToggle.disabled = !!disabled;
     if (send) send.disabled = !!disabled;
+  }
+
+  function setReplyStopMode(on) {
+    var ai = $('qq-room-ai');
+    if (!ai) return;
+    if (on) {
+      if (!ai.dataset.replyStop) ai.dataset.replyStop = '1';
+      ai.classList.add('is-stop');
+      ai.innerHTML = AI_STOP_SVG;
+      ai.setAttribute('aria-label', '停止生成');
+      ai.title = '停止生成';
+      ai.disabled = false;
+    } else if (ai.dataset.replyStop) {
+      delete ai.dataset.replyStop;
+      ai.classList.remove('is-stop');
+      ai.innerHTML = AI_STAR_SVG;
+      ai.setAttribute('aria-label', '触发回复');
+      ai.removeAttribute('title');
+    }
   }
 
   function focusComposeInput(preventScroll) {
@@ -3501,6 +3525,7 @@
 
   function requestAiReply(isRetry, emptyReplyAttempt, sendOpts) {
     var cid = state.chatId;
+    var epoch = state.sendEpoch;
     if (!cid) return;
     var emptyTry = Math.max(0, Number(emptyReplyAttempt) || 0);
     var extraSendOpts = sendOpts && typeof sendOpts === 'object' ? sendOpts : {};
@@ -3510,7 +3535,9 @@
     }
     if (engine && typeof engine.isChatApiBusy === 'function' && engine.isChatApiBusy(cid)) {
       if (!isRetry) {
-        setTimeout(function () { requestAiReply(true); }, 2000);
+        setTimeout(function () {
+          if (epoch === state.sendEpoch) requestAiReply(true);
+        }, 2000);
         return;
       }
       toast('该会话正在请求 API');
@@ -3526,9 +3553,11 @@
     cancelStaggerReveal();
     state.sending = true;
     setComposeDisabled(true);
+    setReplyStopMode(true);
     startTypingWait();
 
     function scheduleEmptyReplyRetry() {
+      if (epoch !== state.sendEpoch) return false;
       if (emptyTry >= 2 || state.chatId !== cid) return false;
       state.sending = false;
       setTimeout(function () {
@@ -3555,7 +3584,8 @@
         if (state.chatId === cid) {
           stopTypingWait();
           var code = err && err.message ? err.message : String(err);
-          if (code === 'api_not_configured') toast('请先在设置中配置对话 API');
+          if (code === 'chat_aborted') toast('已停止生成');
+          else if (code === 'api_not_configured') toast('请先在设置中配置对话 API');
           else if (code === 'chat_api_busy') toast('该会话正在请求 API');
           else if (code === 'empty_reply' || code === 'empty') {
             if (scheduleEmptyReplyRetry()) return;
@@ -3567,6 +3597,7 @@
       })
       .finally(function () {
         state.sending = false;
+        setReplyStopMode(false);
         if (state.chatId === cid) {
           setComposeDisabled(false);
           restoreComposeAfterOverlay();
@@ -4472,7 +4503,14 @@
     var aiBtn = $('qq-room-ai');
     if (!aiBtn || aiBtn.dataset.boundReply) return;
     aiBtn.dataset.boundReply = '1';
-    aiBtn.addEventListener('click', function () { requestAiReply(); });
+    aiBtn.addEventListener('click', function () {
+      if (state.sending) {
+        state.sendEpoch += 1;
+        if (engine && typeof engine.abortChat === 'function') engine.abortChat(state.chatId);
+        return;
+      }
+      requestAiReply();
+    });
   }
 
   function ensureToolbarFresh() {
@@ -5567,6 +5605,7 @@
     }
     state.chatId = null;
     state.sending = false;
+    setReplyStopMode(false);
     stopTypingWait();
     state.quoteRef = null;
     renderQuoteBar();

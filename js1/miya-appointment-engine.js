@@ -1237,10 +1237,19 @@
     }
 
     var replyInFlight = Object.create(null);
+    /* 线下每个会话进行中的请求：用于「停止生成」 */
+    var appointmentAborters = Object.create(null);
 
-    function fetchAppointmentCompletion(url, headers, payload, handlers, useStream) {
+    function fetchAppointmentCompletion(url, headers, payload, handlers, useStream, signal) {
         handlers = handlers && typeof handlers === 'object' ? handlers : {};
         var streamOn = useStream !== false;
+
+        function asAbort(e) {
+            if (e && (e.name === 'AbortError' || (signal && signal.aborted))) {
+                throw new Error('appointment_aborted');
+            }
+            throw e;
+        }
 
         function emitDisplay(contentAcc, reasoningAcc) {
             var display = buildStreamDisplayRaw(contentAcc, reasoningAcc);
@@ -1254,7 +1263,8 @@
             return fetch(url, {
                 method: 'POST',
                 headers: headers,
-                body: JSON.stringify(body)
+                body: JSON.stringify(body),
+                signal: signal || undefined
             }).then(function (res) {
                 if (!res.ok) {
                     return res.text().then(function (t) {
@@ -1277,7 +1287,7 @@
                     if (handlers.onDelta) handlers.onDelta(display, display);
                     return { raw: display, data: data };
                 });
-            });
+            }).catch(asAbort);
         }
 
         var req = Object.assign({}, payload);
@@ -1285,7 +1295,8 @@
         return fetch(url, {
             method: 'POST',
             headers: headers,
-            body: JSON.stringify(req)
+            body: JSON.stringify(req),
+            signal: signal || undefined
         }).then(function (res) {
             if (!res.ok) {
                 return res.text().then(function (t) {
@@ -1331,7 +1342,7 @@
                 });
             }
             return pump();
-        });
+        }).catch(asAbort);
     }
 
     function maybeAutoSummary(chatId, sessionId, preset) {
@@ -1452,6 +1463,14 @@
         if (!baseUrl || !apiKey || !model) {
             return Promise.reject(new Error('api_not_configured'));
         }
+        var abortKey = String(chatId) + '::' + String(sessionId);
+        var aborter = null;
+        try {
+            if (typeof AbortController === 'function') aborter = new AbortController();
+        } catch (eAborter) {
+            aborter = null;
+        }
+        if (aborter) appointmentAborters[abortKey] = aborter;
         if (handlers.onStatus) handlers.onStatus('coming');
         /* 先让「书写中」上屏，再拼 prompt，避免按发送瞬间卡死 */
         return yieldToPaint().then(function () {
@@ -1476,7 +1495,8 @@
                     onLine: handlers.onLine,
                     onDelta: handlers.onDelta
                 },
-                useStream
+                useStream,
+                aborter ? aborter.signal : null
             ).then(function (completion) {
                 var fullRaw =
                     completion && completion.raw != null
@@ -1519,6 +1539,10 @@
                 maybeAutoSummary(chatId, sessionId, preset);
                 return { message: msg, lines: lines, raw: fullRaw };
             });
+        }).finally(function () {
+            if (aborter && appointmentAborters[abortKey] === aborter) {
+                delete appointmentAborters[abortKey];
+            }
         });
     }
 
@@ -1555,6 +1579,16 @@
         return !!replyInFlight[String(chatId) + '::' + String(sessionId)];
     }
 
+    function abortAppointment(chatId, sessionId) {
+        var key = String(chatId) + '::' + String(sessionId);
+        var a = appointmentAborters[key];
+        if (!a) return false;
+        try {
+            a.abort();
+        } catch (e) {}
+        return true;
+    }
+
     global.MiyaAppointmentEngine = {
         buildApiMessages: buildApiMessages,
         buildAppointmentSystemPrompt: buildAppointmentSystemPrompt,
@@ -1568,6 +1602,7 @@
         parseThinkingPayload: parseThinkingPayload,
         fetchAppointmentCompletion: fetchAppointmentCompletion,
         isBusy: isBusy,
+        abortAppointment: abortAppointment,
         resolveProfileForContact: resolveProfileForContact,
         resolveProfileForChat: resolveProfileForChat
     };

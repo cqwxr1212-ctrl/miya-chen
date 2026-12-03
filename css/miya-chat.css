@@ -6331,3 +6331,11 @@ html.is-ios .qq-room__input {
 }
 .qq-room__row--card .qq-card-sayguess { margin: 2px 0; }
 
+
+
+/* 生成中：停止按钮（AI 星标） */
+.qq-room__compose-btn--ai.is-stop {
+  color: #e05a5a;
+}
+
+.qq-room__compose-btn--ai.is-stop svg rect { fill: currentColor; stroke: none; }

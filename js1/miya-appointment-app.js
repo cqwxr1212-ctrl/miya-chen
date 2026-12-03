@@ -2177,6 +2177,8 @@ function renderWriter() {
         resetStreamUi();
         startStreamRevealLoop();
         patchStoryBody({ streamOnly: true });
+        /* patchStoryBody 可能重建页脚，放在它之后再上停止键 */
+        setWriterStopMode(true);
         return handlers
             .then(function () {
                 flushStreamReveal();
@@ -2195,10 +2197,19 @@ function renderWriter() {
                 resetStreamUi();
                 patchStoryBody();
                 patchStoryMeta();
-                if (err && err.message === 'api_not_configured') toast('请先在「设置」里填好 API');
+                if (err && err.message === 'appointment_aborted') toast('已停止生成');
+                else if (err && err.message === 'api_not_configured') toast('请先在「设置」里填好 API');
                 else if (err && err.message === 'session_not_found') toast('会话无效，请返回重选角色');
                 else if (err && err.message === 'busy') toast('请稍候');
                 else toast('这次没连上，稍后再试');
+            })
+            .finally(function () {
+                setWriterStopMode(false);
+                /* 页脚可能在生成期间被重建，按当前 DOM 再恢复一次 */
+                var liveInput = $('xw-writer-input');
+                if (liveInput) liveInput.disabled = false;
+                var liveSend = $('xw-writer-go');
+                if (liveSend) liveSend.disabled = false;
             });
     }
 
@@ -2230,6 +2241,39 @@ function renderWriter() {
         if (!chat) return true;
         var preset = apStore().resolvePresetForContact(chat.contactId);
         return !preset || preset.enterToSend !== false;
+    }
+
+    function setWriterStopMode(on) {
+        var btn = $('xw-writer-go');
+        if (!btn) return;
+        if (on) {
+            if (!btn.dataset.idleHtml) {
+                btn.dataset.idleHtml = btn.innerHTML;
+                btn.dataset.idleAria = btn.getAttribute('aria-label') || '';
+                btn.dataset.idleTitle = btn.getAttribute('title') || '';
+            }
+            btn.dataset.stopMode = '1';
+            btn.classList.add('is-stop');
+            btn.innerHTML =
+                '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.2" fill="currentColor"/></svg>';
+            btn.setAttribute('aria-label', '停止生成');
+            btn.title = '停止生成';
+            btn.disabled = false;
+        } else if (btn.dataset.stopMode) {
+            delete btn.dataset.stopMode;
+            btn.classList.remove('is-stop');
+            btn.innerHTML = btn.dataset.idleHtml || '↑';
+            btn.setAttribute('aria-label', btn.dataset.idleAria || '推进场景');
+            if (btn.dataset.idleTitle) btn.title = btn.dataset.idleTitle;
+            else btn.removeAttribute('title');
+        }
+    }
+
+    function stopAppointmentStream() {
+        var eng = apEngine();
+        if (eng && typeof eng.abortAppointment === 'function') {
+            eng.abortAppointment(ui.chatId, ui.sessionId);
+        }
     }
 
     function sendMessage() {
@@ -2298,16 +2342,62 @@ function renderWriter() {
         return round;
     }
 
+    /** 用当前会话上下文直接生成下一段（不新增 user 消息） */
+    function startReplyFromSession() {
+        if (ui.status === 'coming') {
+            toast('正在书写中，可以先点停止');
+            return;
+        }
+        var eng = apEngine();
+        if (!eng) return;
+        if (eng.isBusy(ui.chatId, ui.sessionId)) {
+            toast('等上一镜结束再说');
+            return;
+        }
+        if (typeof persistAppointmentPresetFromSheet === 'function') {
+            try {
+                persistAppointmentPresetFromSheet();
+            } catch (e) {}
+        }
+        var input = $('xw-writer-input');
+        if (input) input.disabled = true;
+        var sendBtn = $('xw-writer-go');
+        if (sendBtn) sendBtn.disabled = true;
+        pinScrollToBottom();
+        scrollStoryToEnd(true);
+        runStream(
+            Promise.resolve()
+                .then(function () {
+                    if (typeof eng.runAppointmentCompletion === 'function') {
+                        return eng.runAppointmentCompletion(ui.chatId, ui.sessionId, streamHandlers());
+                    }
+                    return eng.regenerateAppointment(ui.chatId, ui.sessionId, streamHandlers());
+                })
+                .finally(function () {
+                    if (input) {
+                        input.disabled = false;
+                        input.focus();
+                    }
+                    if (sendBtn) sendBtn.disabled = false;
+                })
+        );
+    }
+
     function quickRedoLastAssistant() {
         var eng = apEngine();
         if (!eng || eng.isBusy(ui.chatId, ui.sessionId)) {
             toast('等上一镜结束再说');
             return;
         }
+        if (ui.status === 'coming') {
+            toast('正在书写中，可以先点停止');
+            return;
+        }
         var msgs = apStore().getSessionMessages(ui.chatId, ui.sessionId);
         var round = getTrailingAssistantRound(msgs);
         if (!round.length) {
-            toast('没有可重回的角色回复');
+            /* 上一条不是角色：当作继续生成，也可用于直接 roll 开场 */
+            startReplyFromSession();
             return;
         }
         round.forEach(function (m) {
@@ -3041,6 +3131,20 @@ function renderWriter() {
         patchStoryBody();
     }
 
+    /** 只删这条消息之后的内容（保留它本身），用于「重发」 */
+    function deleteAfterMessage(msgId) {
+        var sess = apStore().getSession(ui.chatId, ui.sessionId);
+        if (!sess) return;
+        var idx = sess.messages.findIndex(function (m) {
+            return m.id === msgId;
+        });
+        if (idx < 0) return;
+        sess.messages.slice(idx + 1).forEach(function (m) {
+            apStore().deleteMessage(ui.chatId, ui.sessionId, m.id);
+        });
+        patchStoryBody();
+    }
+
     function deleteSingleMessage(msgId) {
         apStore().deleteMessage(ui.chatId, ui.sessionId, msgId);
         patchStoryBody();
@@ -3087,35 +3191,21 @@ function renderWriter() {
             return m.id === msg.id;
         });
         if (idx < 0) return;
+        if (ui.status === 'coming') {
+            toast('正在书写中，可以先点停止');
+            return;
+        }
 
         if (msg.role === 'user') {
             var text = msg.content;
-            deleteFromMessage(msg.id);
-            patchStoryMeta();
             if (autoSend) {
-                var eng = apEngine();
-                if (!eng || eng.isBusy(ui.chatId, ui.sessionId)) {
-                    toast('请稍候');
-                    return;
-                }
-                var input = $('xw-writer-input');
-                if (input) input.disabled = true;
-                var sendBtn = $('xw-writer-go');
-                if (sendBtn) sendBtn.disabled = true;
-                runStream(
-                    Promise.resolve()
-                        .then(function () {
-                            return eng.sendAppointment(ui.chatId, ui.sessionId, text, streamHandlers());
-                        })
-                        .finally(function () {
-                            if (input) {
-                                input.disabled = false;
-                                input.focus();
-                            }
-                            if (sendBtn) sendBtn.disabled = false;
-                        })
-                );
+                /* 保留这条消息本身：只删它之后的内容再生成，生成期间消息不会消失 */
+                deleteAfterMessage(msg.id);
+                patchStoryMeta();
+                startReplyFromSession();
             } else {
+                deleteFromMessage(msg.id);
+                patchStoryMeta();
                 var inp = $('xw-writer-input');
                 if (inp) {
                     inp.value = text;
@@ -3415,7 +3505,15 @@ function renderWriter() {
                 }
             });
         }
-        if (sendBtn) sendBtn.addEventListener('click', sendMessage);
+        if (sendBtn) {
+            sendBtn.addEventListener('click', function () {
+                if (ui.status === 'coming') {
+                    stopAppointmentStream();
+                    return;
+                }
+                sendMessage();
+            });
+        }
 
         var quickRedo = $('xw-writer-undo');
         if (quickRedo) quickRedo.addEventListener('click', quickRedoLastAssistant);
