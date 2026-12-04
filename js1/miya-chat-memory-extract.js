@@ -8,6 +8,17 @@
         '阅读以下对话，从角色视角提取对其重要的记忆：情感转折、约定与承诺、喜好与禁忌、关系变化、关键事件与细节。' +
         '客观区分双方，按时间线整理，每条记忆简洁明确，整体 80-200 字为宜；';
 
+    var TAG_INSTRUCTION =
+        '\n\n输出格式：第一行先写「TAGS: 标签1, 标签2, ...」，2-6 个标签，每个 2-8 个字。' +
+        '先判断这段记忆的核心事件：发生了什么、关系或情绪有什么变化；标签要围绕核心事件，能帮人找回这段记忆。' +
+        '优先用记忆里的具体名词和动作（地点、食物、物品、节日/事件、身体部位、第三方人名）；' +
+        '只在背景里顺嘴提到、不影响事件走向的词不要打（例如无关的物品、无关地点、一笔带过的工具）。' +
+        '至少 2 个标签要落在核心事件、动作或关键物品上，不要用边缘细节凑数；宁缺毋滥，核心内容只够 2 个就打 2 个。' +
+        '对话双方（user 和 char）本人的名字不要作为标签，上下文已经知道是谁。' +
+        '尽量照抄原文用词，不要概括、不要联想，这段记忆里没有出现的词不要打；也不要照抄本说明里的任何示例词。' +
+        '具体内容不足时，可以补 1-2 个简短主题词，但不能用「日常」「对话」「交流」「关系」这类空泛词。' +
+        '然后空一行，再写记忆正文。标签不要编号，不要解释。';
+
     var generating = {};
 
     function clampInt(v, lo, hi, fallback) {
@@ -277,7 +288,7 @@
             return Promise.resolve(false);
         }
 
-        var promptText = resolveMemoryPrompt(contact, settings) + '\n\n' + excerpt;
+        var promptText = resolveMemoryPrompt(contact, settings) + TAG_INSTRUCTION + '\n\n' + excerpt;
         generating[cid] = true;
         var memoryMessages = [{ role: 'user', content: promptText }];
         var eng = global.miyaChatEngine;
@@ -301,18 +312,34 @@
                 return r.json();
             })
             .then(function (data) {
-                var text = extractText(data);
-                if (!text) throw new Error('empty_memory');
+                var rawText = extractText(data);
+                if (!rawText) throw new Error('empty_memory');
+                var selfNames =
+                    global.MiyaChatSummary && typeof global.MiyaChatSummary.collectSelfNames === 'function'
+                        ? global.MiyaChatSummary.collectSelfNames(contact, profile)
+                        : [];
+                var parsed =
+                    global.MiyaChatSummary && typeof global.MiyaChatSummary.parseTaggedText === 'function'
+                        ? global.MiyaChatSummary.parseTaggedText(rawText, selfNames)
+                        : { tags: [], text: rawText };
+                var text = parsed.text || rawText;
                 var list = Array.isArray(settings.charMemoryList) ? settings.charMemoryList.slice() : [];
-                list.push({
+                var newMemoryRow = {
                     id: newMemoryId(),
                     date: new Date().toLocaleString('zh-CN'),
                     startIndex: start,
                     endIndex: end,
                     content: text,
+                    tags: parsed.tags,
                     createdAt: Date.now()
+                };
+                list.push(newMemoryRow);
+                return store.saveChatSettings(cid, { charMemoryList: list }).then(function () {
+                    var vm = global.miyaChatVectorMemory;
+                    if (vm && typeof vm.indexRows === 'function') {
+                        vm.indexRows(cid, 'cmem', [newMemoryRow]).catch(function () {});
+                    }
                 });
-                return store.saveChatSettings(cid, { charMemoryList: list });
             })
             .then(function () {
                 if (

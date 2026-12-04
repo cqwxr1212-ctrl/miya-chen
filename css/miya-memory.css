@@ -1059,3 +1059,70 @@
     max-width: 120px;
   }
 }
+
+
+/* 记忆卡片 · 标签与向量状态 */
+.miya-memory-app .mm-clip__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--mm-line-soft);
+}
+.miya-memory-app .mm-clip__meta-label {
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  color: var(--mm-muted);
+}
+.miya-memory-app .mm-clip__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border: 1px solid var(--mm-line-soft);
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--mm-ink);
+  background: rgba(0, 0, 0, 0.03);
+}
+.miya-memory-app .mm-clip__tag--empty {
+  color: var(--mm-muted);
+  background: transparent;
+  border-style: dashed;
+}
+.miya-memory-app .mm-clip__tag-x {
+  border: none;
+  background: transparent;
+  color: var(--mm-muted);
+  font-size: 11px;
+  line-height: 1;
+  padding: 0 0 0 2px;
+  cursor: pointer;
+}
+.miya-memory-app .mm-clip__tag-x:hover {
+  color: #c0504d;
+}
+.miya-memory-app .mm-clip__tag-edit {
+  border: none;
+  background: transparent;
+  color: var(--mm-accent);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  padding: 0 2px;
+  cursor: pointer;
+}
+.miya-memory-app .mm-clip__vec {
+  margin-left: auto;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--mm-muted);
+}
+.miya-memory-app .mm-clip__vec.is-ok {
+  color: #2f8f5b;
+}
+.miya-memory-app .mm-clip__vec.is-stale {
+  color: #b8860b;
+}

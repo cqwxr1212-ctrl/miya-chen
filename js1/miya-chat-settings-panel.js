@@ -184,6 +184,159 @@
     '</section>';
   }
 
+  function memoryApiCardHtml() {
+    return (
+      '<div class="miya-ct-card">' +
+      '<p class="miya-ct-card__kicker">记忆 API（可选）</p>' +
+      '<p class="miya-ct-row__hint" style="margin:0 0 10px;">留空则跟随聊天 API。总结/提炼用于分镜、合卷与角色记忆；向量用于记忆检索（例如硅基流动的 BAAI/bge-m3）。</p>' +
+      fieldRow(
+        '总结 · 网关',
+        '<input type="text" class="miya-ct-input" id="miya-ct-chat-sum-base" placeholder="https://api.siliconflow.cn/v1" autocomplete="off" spellcheck="false">'
+      ) +
+      fieldRow(
+        '总结 · 密钥',
+        '<input type="password" class="miya-ct-input" id="miya-ct-chat-sum-key" placeholder="sk-…" autocomplete="off">'
+      ) +
+      fieldRow(
+        '总结 · 模型',
+        '<div class="miya-ct-inline miya-ct-model-row">' +
+          '<input type="text" class="miya-ct-input" id="miya-ct-chat-sum-model" list="miya-ct-sum-models" placeholder="如 Qwen/Qwen2.5-7B-Instruct" autocomplete="off" spellcheck="false">' +
+          '<button type="button" class="miya-ct-btn" id="miya-ct-chat-sum-pull" title="拉取模型" aria-label="拉取模型">⟳</button>' +
+        '</div>' +
+        '<datalist id="miya-ct-sum-models"></datalist>'
+      ) +
+      fieldRow(
+        '向量 · 网关',
+        '<input type="text" class="miya-ct-input" id="miya-ct-chat-emb-base" placeholder="https://api.siliconflow.cn/v1" autocomplete="off" spellcheck="false">'
+      ) +
+      fieldRow(
+        '向量 · 密钥',
+        '<input type="password" class="miya-ct-input" id="miya-ct-chat-emb-key" placeholder="sk-…" autocomplete="off">'
+      ) +
+      fieldRow(
+        '向量 · 模型',
+        '<div class="miya-ct-inline miya-ct-model-row">' +
+          '<input type="text" class="miya-ct-input" id="miya-ct-chat-emb-model" list="miya-ct-emb-models" placeholder="BAAI/bge-m3" autocomplete="off" spellcheck="false">' +
+          '<button type="button" class="miya-ct-btn" id="miya-ct-chat-emb-pull" title="拉取模型" aria-label="拉取模型">⟳</button>' +
+        '</div>' +
+        '<datalist id="miya-ct-emb-models"></datalist>'
+      ) +
+      '<button type="button" class="miya-ct-btn miya-ct-btn--primary" id="miya-ct-chat-mem-api-save">保存记忆 API</button>' +
+      '</div>'
+    );
+  }
+
+  function fillMemoryApiForm() {
+    var cfg = typeof global.miyaGetApiConfigCached === 'function'
+      ? global.miyaGetApiConfigCached() || {}
+      : {};
+    setVal('miya-ct-chat-sum-base', cfg.summaryBaseUrl || '');
+    setVal('miya-ct-chat-sum-key', cfg.summaryApiKey || '');
+    setVal('miya-ct-chat-sum-model', cfg.summaryModel || '');
+    setVal('miya-ct-chat-emb-base', cfg.embeddingBaseUrl || '');
+    setVal('miya-ct-chat-emb-key', cfg.embeddingApiKey || '');
+    setVal('miya-ct-chat-emb-model', cfg.embeddingModel || '');
+  }
+
+  function saveMemoryApiForm() {
+    if (typeof global.miyaSetApiConfig !== 'function') {
+      if (global.miyaSettingsApp && global.miyaSettingsApp.toast) {
+        global.miyaSettingsApp.toast('设置模块未就绪，请稍后再试');
+      }
+      return;
+    }
+    var patch = {
+      summaryBaseUrl: readVal('miya-ct-chat-sum-base'),
+      summaryApiKey: readVal('miya-ct-chat-sum-key'),
+      summaryModel: readVal('miya-ct-chat-sum-model'),
+      embeddingBaseUrl: readVal('miya-ct-chat-emb-base'),
+      embeddingApiKey: readVal('miya-ct-chat-emb-key'),
+      embeddingModel: readVal('miya-ct-chat-emb-model')
+    };
+    function commit() {
+      global.miyaSetApiConfig(patch);
+      fillMemoryApiForm();
+      if (global.miyaSettingsApp && global.miyaSettingsApp.toast) {
+        global.miyaSettingsApp.toast('记忆 API 已保存');
+      }
+    }
+    /* 先等 API 配置从 IDB 水合，避免用空对象覆盖聊天 API */
+    if (typeof global.miyaEnsureApiConfigHydrated === 'function') {
+      global.miyaEnsureApiConfigHydrated().then(commit, commit);
+    } else {
+      commit();
+    }
+  }
+
+  function pullMemoryModels(kind) {
+    var isSum = kind === 'sum';
+    var cfg = typeof global.miyaGetApiConfigCached === 'function'
+      ? global.miyaGetApiConfigCached() || {}
+      : {};
+    var base =
+      readVal(isSum ? 'miya-ct-chat-sum-base' : 'miya-ct-chat-emb-base') ||
+      String(cfg.baseUrl || '').trim();
+    var key =
+      readVal(isSum ? 'miya-ct-chat-sum-key' : 'miya-ct-chat-emb-key') ||
+      String(cfg.apiKey || '').trim();
+    if (!base || !key) {
+      if (global.miyaSettingsApp && global.miyaSettingsApp.toast) {
+        global.miyaSettingsApp.toast('先填网关和密钥（留空则跟随聊天 API）');
+      }
+      return;
+    }
+    var baseUrl =
+      global.miyaChatVectorMemory && global.miyaChatVectorMemory.normalizeBase
+        ? global.miyaChatVectorMemory.normalizeBase(base)
+        : String(base).replace(/\/+$/, '');
+    var btn = $(isSum ? 'miya-ct-chat-sum-pull' : 'miya-ct-chat-emb-pull');
+    if (btn) btn.disabled = true;
+    fetch(baseUrl + '/models', {
+      headers: { Authorization: 'Bearer ' + key }
+    })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (data) {
+        var ids = (data && Array.isArray(data.data) ? data.data : [])
+          .map(function (x) {
+            return x && x.id ? String(x.id) : '';
+          })
+          .filter(Boolean)
+          .sort();
+        var dl = $(isSum ? 'miya-ct-sum-models' : 'miya-ct-emb-models');
+        if (dl) {
+          dl.innerHTML = ids
+            .map(function (id) {
+              return '<option value="' + esc(id) + '"></option>';
+            })
+            .join('');
+        }
+        var input = $(isSum ? 'miya-ct-chat-sum-model' : 'miya-ct-chat-emb-model');
+        if (input && !input.value && ids.length) {
+          if (isSum) input.value = ids[0];
+          else {
+            var emb = ids.filter(function (id) {
+              return /embed|bge|m3|vector/i.test(id);
+            });
+            input.value = emb[0] || ids[0];
+          }
+        }
+        if (global.miyaSettingsApp && global.miyaSettingsApp.toast) {
+          global.miyaSettingsApp.toast('已拉取 ' + ids.length + ' 个模型');
+        }
+      })
+      .catch(function (e) {
+        if (global.miyaSettingsApp && global.miyaSettingsApp.toast) {
+          global.miyaSettingsApp.toast('拉取失败：' + ((e && e.message) || e));
+        }
+      })
+      .finally(function () {
+        if (btn) btn.disabled = false;
+      });
+  }
+
   function renderPanelHtml() {
     return '<div class="miya-ct-chat-panel">' +
       '<p class="miya-ct-intro">配置时间感知、记忆与后台消息。默认对所有联系人生效，也可为单人单独覆盖。</p>' +
@@ -192,6 +345,7 @@
       '</div>' +
       formBlock('miya-ct-chat-global', '全局默认') +
       '<button type="button" class="miya-ct-btn miya-ct-btn--primary" id="miya-ct-chat-save-global">保存全局设置</button>' +
+      memoryApiCardHtml() +
       '<div class="miya-ct-divider"></div>' +
       '<div class="miya-ct-card">' +
         '<p class="miya-ct-card__kicker">按联系人</p>' +
@@ -310,6 +464,13 @@
     panel.dataset.bound = '1';
     panel.innerHTML = renderPanelHtml();
     bindTogglesIn(panel);
+    fillMemoryApiForm();
+    var memApiSave = $('miya-ct-chat-mem-api-save');
+    if (memApiSave) memApiSave.addEventListener('click', saveMemoryApiForm);
+    var sumPull = $('miya-ct-chat-sum-pull');
+    if (sumPull) sumPull.addEventListener('click', function () { pullMemoryModels('sum'); });
+    var embPull = $('miya-ct-chat-emb-pull');
+    if (embPull) embPull.addEventListener('click', function () { pullMemoryModels('emb'); });
 
     panel.addEventListener('input', function () {
       captureGlobalDraft();
@@ -398,6 +559,10 @@
   function onPanelOpen() {
     bindPanel();
     hydrateContactPicker();
+    fillMemoryApiForm();
+    if (typeof global.miyaEnsureApiConfigHydrated === 'function') {
+      global.miyaEnsureApiConfigHydrated().then(fillMemoryApiForm).catch(function () {});
+    }
     var mod = gs();
     if (!mod) return;
     mod.whenReady().then(function () {

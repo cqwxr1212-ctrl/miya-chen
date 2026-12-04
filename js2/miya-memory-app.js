@@ -151,6 +151,27 @@
     return '<div class="mm-clip__body">' + esc(row.content || '').replace(/\n/g, '<br>') + '</div>';
   }
 
+  function renderTagsRow(row, type, id) {
+    var tags = global.miyaChatVectorMemory && global.miyaChatVectorMemory.normalizeTags
+      ? global.miyaChatVectorMemory.normalizeTags(row && row.tags)
+      : [];
+    var chips = tags.length
+      ? tags.map(function (tag) {
+          return '<span class="mm-clip__tag">' + esc(tag) +
+            '<button type="button" class="mm-clip__tag-x" data-del-tag="' + esc(type) +
+            '" data-tag-id="' + esc(id) + '" data-tag-value="' + esc(tag) +
+            '" aria-label="删除标签">×</button></span>';
+        }).join('')
+      : '<span class="mm-clip__tag mm-clip__tag--empty">无标签</span>';
+    return '<div class="mm-clip__meta">' +
+      '<span class="mm-clip__meta-label">标签</span>' +
+      chips +
+      '<button type="button" class="mm-clip__tag-edit" data-edit-tags="' + esc(type) +
+      '" data-tag-id="' + esc(id) + '">' + (tags.length ? '编辑' : '添加') + '</button>' +
+      '<span class="mm-clip__vec" data-vec-id="' + esc(id) + '" data-vec-kind="' + esc(type) + '">向量…</span>' +
+    '</div>';
+  }
+
   function buildTimelineCards(items, opts) {
     if (!items.length) {
       return emptyInline(opts.emptyLabel);
@@ -164,6 +185,21 @@
     });
     html += '</div>';
     return html;
+  }
+
+  function vectorSectionHtml() {
+    return '<section class="mm-console mm-console--auto" aria-label="向量索引">' +
+      '<span class="mm-console__label">向量索引</span>' +
+      '<div class="mm-console__row">' +
+        '<label class="mm-console__field">每批<input type="number" id="miya-mem-vec-batch" min="1" max="50" value="20"></label>' +
+        '<label class="mm-console__field">本次上限<input type="number" id="miya-mem-vec-max" min="1" max="2000" value="200"></label>' +
+        '<div class="mm-console__actions">' +
+          '<button type="button" class="mm-btn mm-btn--fill" id="miya-mem-vec-run">补课</button>' +
+          '<button type="button" class="mm-btn" id="miya-mem-vec-stop" disabled>停止</button>' +
+        '</div>' +
+      '</div>' +
+      '<p class="mm-console__hint" id="miya-mem-vec-status">正在读取索引…</p>' +
+    '</section>';
   }
 
   function renderSummaryDetail(chatId) {
@@ -203,6 +239,7 @@
           clipHeadActions('data-edit-sum', 'data-del-sum', row.id) +
         '</header>' +
         renderClipContent(row, 'sum', row.id) +
+        renderTagsRow(row, 'sum', row.id) +
       '</article>';
     });
 
@@ -223,6 +260,7 @@
           clipHeadActions('data-edit-cmem', 'data-del-cmem', row.id) +
         '</header>' +
         renderClipContent(row, 'cmem', row.id) +
+        renderTagsRow(row, 'cmem', row.id) +
       '</article>';
     });
 
@@ -250,6 +288,7 @@
             : '设为 0 关闭。与聊天设置里的「自动总结触发」无关；此处仅控制角色记忆提炼。') +
         '</p>' +
       '</section>' +
+      vectorSectionHtml() +
       '<section class="mm-console" aria-label="提炼分镜与合卷">' +
         '<span class="mm-console__label">提炼台</span>' +
         '<div class="mm-console__row">' +
@@ -285,6 +324,11 @@
         '</div>' +
         buildTimelineCards(charMemBlocks, { emptyLabel: '尚无角色记忆' }) +
       '</section>';
+
+    if (selectedChatId) {
+      refreshVectorStatus(selectedChatId);
+      refreshVectorChips(selectedChatId);
+    }
   }
 
   var roleStripScrollBound = false;
@@ -377,6 +421,14 @@
         runMegaSummary();
         return;
       }
+      if (t.id === 'miya-mem-vec-run' || t.closest('#miya-mem-vec-run')) {
+        runVectorBackfill();
+        return;
+      }
+      if (t.id === 'miya-mem-vec-stop' || t.closest('#miya-mem-vec-stop')) {
+        stopVectorBackfill();
+        return;
+      }
       var editSum = t.closest('[data-edit-sum]');
       if (editSum) {
         startEditClip('sum', editSum.getAttribute('data-edit-sum'));
@@ -401,6 +453,20 @@
         saveEditClip(saveEdit.getAttribute('data-save-edit'), saveEdit.getAttribute('data-edit-id'));
         return;
       }
+      var editTags = t.closest('[data-edit-tags]');
+      if (editTags) {
+        editTagRow(editTags.getAttribute('data-edit-tags'), editTags.getAttribute('data-tag-id'));
+        return;
+      }
+      var delTag = t.closest('[data-del-tag]');
+      if (delTag) {
+        deleteTagValue(
+          delTag.getAttribute('data-del-tag'),
+          delTag.getAttribute('data-tag-id'),
+          delTag.getAttribute('data-tag-value')
+        );
+        return;
+      }
       var delSum = t.closest('[data-del-sum]');
       if (delSum) {
         deleteSummary(delSum.getAttribute('data-del-sum'));
@@ -416,6 +482,111 @@
         deleteCharMemory(delCmem.getAttribute('data-del-cmem'));
       }
     });
+  }
+
+  function tagsOf(row) {
+    return global.miyaChatVectorMemory && global.miyaChatVectorMemory.normalizeTags
+      ? global.miyaChatVectorMemory.normalizeTags(row && row.tags)
+      : [];
+  }
+
+  function findMemoryRow(settings, type, id) {
+    var list =
+      type === 'sum' ? settings.summaryList : type === 'cmem' ? settings.charMemoryList : null;
+    if (!list) return null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === id) return list[i];
+    }
+    return null;
+  }
+
+  function updateMemoryTags(type, id, tags) {
+    if (!selectedChatId) return;
+    var st = global.miyaChatStore;
+    if (!st) return;
+    var key = type === 'sum' ? 'summaryList' : type === 'cmem' ? 'charMemoryList' : '';
+    if (!key) return;
+    var cid = selectedChatId;
+    var settings = st.getChatSettings(cid);
+    var updated = null;
+    var list = (settings[key] || []).map(function (row) {
+      if (!row || row.id !== id) return row;
+      updated = Object.assign({}, row, { tags: tags, updatedAt: Date.now() });
+      return updated;
+    });
+    if (!updated) return;
+    var patch = {};
+    patch[key] = list;
+    st.saveChatSettings(cid, patch).then(function () {
+      var vm = global.miyaChatVectorMemory;
+      if (vm && typeof vm.indexRows === 'function') {
+        vm.indexRows(cid, type, [updated]).then(function () { if (selectedChatId === cid) refreshVectorChips(cid); }).catch(function () {});
+      }
+      toast(tags.length ? '标签已保存，正在更新向量' : '标签已清除，正在更新向量');
+      if (selectedChatId === cid) renderSummaryDetail(cid);
+      renderRoleList();
+    });
+  }
+
+  function editTagRow(type, id) {
+    if (!selectedChatId) return;
+    var st = global.miyaChatStore;
+    if (!st) return;
+    var row = findMemoryRow(st.getChatSettings(selectedChatId), type, id);
+    if (!row) return;
+    if (!global.miyaDialog || typeof global.miyaDialog.prompt !== 'function') {
+      toast('输入框未就绪');
+      return;
+    }
+    global.miyaDialog
+      .prompt({
+        title: '编辑标签',
+        message: '用逗号分隔，例如：初次见面，约定；留空即删除全部标签',
+        defaultValue: tagsOf(row).join('，'),
+        placeholder: '标签1，标签2'
+      })
+      .then(function (val) {
+        if (val == null) return;
+        updateMemoryTags(type, id, tagsOf({ tags: String(val) }));
+      });
+  }
+
+  function deleteTagValue(type, id, value) {
+    if (!selectedChatId) return;
+    var st = global.miyaChatStore;
+    if (!st) return;
+    var row = findMemoryRow(st.getChatSettings(selectedChatId), type, id);
+    if (!row) return;
+    var next = tagsOf(row).filter(function (t) {
+      return t !== value;
+    });
+    updateMemoryTags(type, id, next);
+  }
+
+  function refreshVectorChips(chatId) {
+    var api = vectorApi();
+    var panel = $('miya-mem-detail');
+    if (!api || !panel || !chatId || typeof api.rowStatuses !== 'function') return;
+    api.rowStatuses(chatId)
+      .then(function (map) {
+        if (selectedChatId !== chatId) return;
+        panel.querySelectorAll('.mm-clip__vec[data-vec-id]').forEach(function (el) {
+          var id = el.getAttribute('data-vec-id');
+          var s = map[id] || 'none';
+          el.classList.remove('is-ok', 'is-stale', 'is-none');
+          if (s === 'ok') {
+            el.classList.add('is-ok');
+            el.textContent = '向量 ✓';
+          } else if (s === 'stale') {
+            el.classList.add('is-stale');
+            el.textContent = '向量待更新';
+          } else {
+            el.classList.add('is-none');
+            el.textContent = '未索引';
+          }
+        });
+      })
+      .catch(function () {});
   }
 
   function startEditClip(type, id) {
@@ -446,25 +617,32 @@
     }
     var settings = st.getChatSettings(selectedChatId);
     var patch = {};
+    var updatedRow = null;
+    function touch(row) {
+      if (!row || row.id !== id) return row;
+      updatedRow = Object.assign({}, row, { content: text, updatedAt: Date.now() });
+      return updatedRow;
+    }
     if (type === 'sum') {
-      patch.summaryList = (settings.summaryList || []).map(function (r) {
-        return r.id === id ? Object.assign({}, r, { content: text, updatedAt: Date.now() }) : r;
-      });
+      patch.summaryList = (settings.summaryList || []).map(touch);
     } else if (type === 'mega') {
-      patch.megaSummaryList = (settings.megaSummaryList || []).map(function (r) {
-        return r.id === id ? Object.assign({}, r, { content: text, updatedAt: Date.now() }) : r;
-      });
+      patch.megaSummaryList = (settings.megaSummaryList || []).map(touch);
     } else if (type === 'cmem') {
-      patch.charMemoryList = (settings.charMemoryList || []).map(function (r) {
-        return r.id === id ? Object.assign({}, r, { content: text, updatedAt: Date.now() }) : r;
-      });
+      patch.charMemoryList = (settings.charMemoryList || []).map(touch);
     } else {
       return;
     }
-    st.saveChatSettings(selectedChatId, patch).then(function () {
+    var cid = selectedChatId;
+    st.saveChatSettings(cid, patch).then(function () {
+      if (updatedRow && (type === 'sum' || type === 'cmem')) {
+        var vm = global.miyaChatVectorMemory;
+        if (vm && typeof vm.indexRows === 'function') {
+          vm.indexRows(cid, type, [updatedRow]).then(function () { if (selectedChatId === cid) refreshVectorChips(cid); }).catch(function () {});
+        }
+      }
       editingClip = null;
       toast('已保存');
-      renderSummaryDetail(selectedChatId);
+      renderSummaryDetail(cid);
       renderRoleList();
     });
   }
@@ -506,6 +684,110 @@
       renderSummaryDetail(selectedChatId);
       renderRoleList();
     });
+  }
+
+  var vectorBusy = false;
+
+  function vectorApi() {
+    return global.miyaChatVectorMemory || null;
+  }
+
+  function refreshVectorStatus(chatId) {
+    var el = $('miya-mem-vec-status');
+    var api = vectorApi();
+    if (!el || !chatId) return;
+    if (!api) {
+      el.textContent = '向量模块未加载，请刷新页面';
+      return;
+    }
+    api.status(chatId)
+      .then(function (s) {
+        if (selectedChatId !== chatId) return;
+        if (!s.configured) {
+          el.textContent = '未配置向量 API：设置 → 全局偏好 → 联系人聊天设置 → 记忆 API';
+          return;
+        }
+        if (s.modelChanged) {
+          el.textContent =
+            '索引模型为 ' + s.indexModel + '，当前为 ' + s.model + '；补课会重建索引';
+          return;
+        }
+        var bits = ['模型 ' + s.model];
+        if (s.dim) bits.push(s.dim + ' 维');
+        bits.push('已索引 ' + s.indexed + ' / ' + s.total);
+        if (s.pending) bits.push('待补 ' + s.pending);
+        if (s.updatedAt) {
+          try {
+            bits.push(new Date(s.updatedAt).toLocaleString('zh-CN'));
+          } catch (e) {}
+        }
+        el.textContent = bits.join(' · ');
+      })
+      .catch(function (e) {
+        el.textContent = '读取索引失败：' + ((e && e.message) || e);
+      });
+  }
+
+  function runVectorBackfill() {
+    if (!selectedChatId || vectorBusy) return;
+    var api = vectorApi();
+    if (!api) {
+      toast('向量模块未加载，请刷新页面');
+      return;
+    }
+    var batch = parseInt(($('miya-mem-vec-batch') || {}).value, 10) || 20;
+    var maxRows = parseInt(($('miya-mem-vec-max') || {}).value, 10) || 0;
+    var cid = selectedChatId;
+    var runBtn = $('miya-mem-vec-run');
+    var stopBtn = $('miya-mem-vec-stop');
+    var statusEl = $('miya-mem-vec-status');
+    vectorBusy = true;
+    if (runBtn) runBtn.disabled = true;
+    if (stopBtn) stopBtn.disabled = false;
+    if (statusEl) statusEl.textContent = '准备补课…';
+    api.backfill(cid, {
+      batchSize: batch,
+      maxRows: maxRows,
+      onProgress: function (p) {
+        if (selectedChatId !== cid || !statusEl) return;
+        statusEl.textContent =
+          '补课中… ' +
+          p.done +
+          ' / ' +
+          p.total +
+          (p.failed ? ' · 失败 ' + p.failed : '') +
+          (p.stopped ? ' · 已停止' : '');
+      }
+    })
+      .then(function (r) {
+        toast(
+          r.stopped
+            ? '已停止：本次完成 ' + r.done + ' 条'
+            : r.capped
+              ? '已到本次上限：完成 ' + r.done + ' 条'
+              : '补课完成：' + r.done + ' 条' + (r.failed ? '，失败 ' + r.failed : '')
+        );
+      })
+      .catch(function (e) {
+        toast('补课失败：' + ((e && e.message) || e));
+      })
+      .finally(function () {
+        vectorBusy = false;
+        if (runBtn) runBtn.disabled = false;
+        if (stopBtn) stopBtn.disabled = true;
+        if (selectedChatId === cid) {
+          refreshVectorStatus(cid);
+          refreshVectorChips(cid);
+        }
+      });
+  }
+
+  function stopVectorBackfill() {
+    if (!selectedChatId) return;
+    var api = vectorApi();
+    if (api) api.stop(selectedChatId);
+    var el = $('miya-mem-vec-status');
+    if (el) el.textContent = '正在停止：当前批次写完就停…';
   }
 
   function saveAutoMemoryTrigger() {

@@ -2010,3 +2010,30 @@
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+
+/* 记忆 API · 模型行：输入框 + 小拉取按钮 */
+.miya-settings-app .miya-ct-model-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.miya-settings-app .miya-ct-model-row .miya-ct-input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+}
+.miya-settings-app .miya-ct-model-row .miya-ct-btn {
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  line-height: 1;
+}

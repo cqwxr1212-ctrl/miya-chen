@@ -7,6 +7,94 @@
     var DEFAULT_GROUP_PROMPT =
         '以时间线客观总结本群全部对话，须区分各成员与用户，记录重要情节、关系变化与约定，100-300字为宜；';
 
+    var TAG_INSTRUCTION =
+        '\n\n输出格式：第一行先写「TAGS: 标签1, 标签2, ...」，2-6 个标签，每个 2-8 个字。' +
+        '先判断这段内容的核心事件：发生了什么、双方关系或情绪有什么变化；标签要围绕核心事件，能帮人找回这段记忆。' +
+        '优先用正文里的具体名词和动作（地点、食物、物品、节日/事件、身体部位、第三方人名）；' +
+        '只在背景里顺嘴提到、不影响事件走向的词不要打（例如无关的物品、无关地点、一笔带过的工具）。' +
+        '至少 2 个标签要落在核心事件、动作或关键物品上，不要用边缘细节凑数；宁缺毋滥，核心内容只够 2 个就打 2 个。' +
+        '对话双方（user 和 char）本人的名字不要作为标签，上下文已经知道是谁。' +
+        '尽量照抄原文用词，不要概括、不要联想，正文没有出现的词不要打；也不要照抄本说明里的任何示例词。' +
+        '具体内容不足时，可以补 1-2 个简短主题词，但不能用「日常」「对话」「交流」「关系」这类空泛词。' +
+        '然后空一行，再写正文。标签不要编号，不要解释。';
+
+    function collectSelfNames(contact, profile, members) {
+        var out = [];
+        function add(name) {
+            var s = String(name || '').trim();
+            if (!s) return;
+            out.push(s);
+            s.split(/[·・\s]+/).forEach(function (part) {
+                if (part && part.length >= 2) out.push(part);
+            });
+        }
+        if (contact) {
+            add(contact.name);
+            add(contact.remarkName);
+        }
+        if (profile) {
+            add(profile.name);
+            add(profile.nickname);
+        }
+        (members || []).forEach(function (m) {
+            if (m) add(m.remarkName || m.name);
+        });
+        var seen = {};
+        return out.filter(function (n) {
+            var k = n.replace(/[·・\s]/g, '');
+            if (!k || seen[k]) return false;
+            seen[k] = 1;
+            return true;
+        });
+    }
+
+    function parseTaggedText(text, selfNames) {
+        var raw = String(text || '').trim();
+        if (!raw) return { tags: [], text: '' };
+        var lines = raw.split(/\r?\n/);
+        var tags = [];
+        var first = String(lines[0] || '').trim().replace(/[*_`#]/g, '');
+        var m = first.match(/^(?:TAGS?|标签)\s*[:：]\s*(.+)$/i) || first.match(/^(?:TAGS?|标签)\s+(.+)$/i);
+        var emptyTagLine = !m && /^(?:TAGS?|标签)\s*[:：]\s*$/i.test(first);
+        if (emptyTagLine) {
+            lines = lines.slice(1);
+            while (lines.length && !String(lines[0]).trim()) lines.shift();
+        }
+        if (m) {
+            tags = m[1]
+                .split(/[,，、;；]+/)
+                .map(function (s) {
+                    return String(s).replace(/^[#\-*\d.、\s]+/, '').trim();
+                })
+                .filter(Boolean)
+                .slice(0, 6);
+            lines = lines.slice(1);
+            while (lines.length && !String(lines[0]).trim()) lines.shift();
+        }
+        var body = lines.join('\n').trim();
+        if (tags.length && selfNames && selfNames.length) {
+            var selfKeys = {};
+            selfNames.forEach(function (n) {
+                selfKeys[String(n).replace(/[·・\s]/g, '')] = 1;
+            });
+            tags = tags.filter(function (t) {
+                return !selfKeys[String(t).replace(/[·・\s]/g, '')];
+            });
+        }
+        if (tags.length) {
+            /* 原文校验：正文里找不到的标签视为模型幻觉，直接丢弃；
+               至少保留 2 个能对上的，避免误伤“饮食监督”这类合理的主题词 */
+            var grounded = tags.filter(function (t) {
+                if (body.indexOf(t) >= 0) return true;
+                /* 允许轻微改写：如正文「中秋快乐」→ 标签「中秋节」 */
+                if (t.length > 2 && body.indexOf(t.slice(0, 2)) >= 0) return true;
+                return false;
+            });
+            if (grounded.length >= 2) tags = grounded;
+        }
+        return { tags: tags, text: body };
+    }
+
     var DEFAULT_MEGA_PROMPT =
         '以下是一条或多条「分镜」正文。请仅基于这些内容进行合并精炼，输出一条合卷：' +
         '保持时间线顺序、区分双方，重要情节与约定不可省略，整体比分镜更精简，避免重复表述。';
@@ -504,7 +592,11 @@
             }
             return Promise.resolve(false);
         }
-        var promptText = resolveSummaryPrompt(settings, Object.assign({}, opts, { isGroup: isGroup })) + '\n\n' + excerpt;
+        var selfNames = collectSelfNames(contact, profile, isGroup ? members : null);
+        var promptText =
+            resolveSummaryPrompt(settings, Object.assign({}, opts, { isGroup: isGroup })) +
+            TAG_INSTRUCTION +
+            '\n\n' + excerpt;
         generating[cid] = true;
         var summaryMessages = [{ role: 'user', content: promptText }];
         var eng = global.miyaChatEngine;
@@ -528,18 +620,27 @@
                 return r.json();
             })
             .then(function (data) {
-                var summaryText = extractText(data);
-                if (!summaryText) throw new Error('empty_summary');
+                var rawText = extractText(data);
+                if (!rawText) throw new Error('empty_summary');
+                var parsedSummary = parseTaggedText(rawText, selfNames);
+                var summaryText = parsedSummary.text || rawText;
                 var list = Array.isArray(settings.summaryList) ? settings.summaryList.slice() : [];
-                list.push({
+                var newSummaryRow = {
                     id: newSummaryId('sum'),
                     date: new Date().toLocaleString('zh-CN'),
                     startIndex: start,
                     endIndex: end,
                     content: summaryText,
+                    tags: parsedSummary.tags,
                     createdAt: Date.now()
+                };
+                list.push(newSummaryRow);
+                return store.saveChatSettings(cid, { summaryList: list }).then(function () {
+                    var vm = global.miyaChatVectorMemory;
+                    if (vm && typeof vm.indexRows === 'function') {
+                        vm.indexRows(cid, 'sum', [newSummaryRow]).catch(function () {});
+                    }
                 });
-                return store.saveChatSettings(cid, { summaryList: list });
             })
             .then(function () {
                 if (global.miyaChatApp && typeof global.miyaChatApp.refreshLists === 'function') {
@@ -733,6 +834,8 @@
         DEFAULT_MEGA_PROMPT: DEFAULT_MEGA_PROMPT,
         resolveSummaryPrompt: resolveSummaryPrompt,
         resolveMegaSummaryPrompt: resolveMegaSummaryPrompt,
+        collectSelfNames: collectSelfNames,
+        parseTaggedText: parseTaggedText,
         performSummary: performSummary,
         performMegaSummary: performMegaSummary,
         maybeAutoSummary: maybeAutoSummary,
