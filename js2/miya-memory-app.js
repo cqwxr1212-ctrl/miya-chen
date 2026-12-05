@@ -198,6 +198,10 @@
           '<button type="button" class="mm-btn" id="miya-mem-vec-stop" disabled>停止</button>' +
         '</div>' +
       '</div>' +
+      '<div class="mm-console__row">' +
+        '<div class="mm-console__field"><span>召回</span><button type="button" class="mm-btn" id="miya-mem-vec-toggle">关</button></div>' +
+        '<label class="mm-console__field">TopK<input type="number" id="miya-mem-vec-topk" min="1" max="20" value="6"></label>' +
+      '</div>' +
       '<p class="mm-console__hint" id="miya-mem-vec-status">正在读取索引…</p>' +
     '</section>';
   }
@@ -328,6 +332,7 @@
     if (selectedChatId) {
       refreshVectorStatus(selectedChatId);
       refreshVectorChips(selectedChatId);
+      refreshRecallControls(selectedChatId);
     }
   }
 
@@ -429,6 +434,10 @@
         stopVectorBackfill();
         return;
       }
+      if (t.id === 'miya-mem-vec-toggle' || t.closest('#miya-mem-vec-toggle')) {
+        toggleVectorRecall();
+        return;
+      }
       var editSum = t.closest('[data-edit-sum]');
       if (editSum) {
         startEditClip('sum', editSum.getAttribute('data-edit-sum'));
@@ -481,6 +490,10 @@
       if (delCmem) {
         deleteCharMemory(delCmem.getAttribute('data-del-cmem'));
       }
+    });
+
+    app.addEventListener('change', function (e) {
+      if (e.target && e.target.id === 'miya-mem-vec-topk') saveVectorTopK();
     });
   }
 
@@ -716,6 +729,11 @@
         if (s.dim) bits.push(s.dim + ' 维');
         bits.push('已索引 ' + s.indexed + ' / ' + s.total);
         if (s.pending) bits.push('待补 ' + s.pending);
+        bits.push(s.recallEnabled ? '召回开 · TopK ' + s.recallTopK : '召回关');
+        if (s.recallEnabled && typeof api.getLastRecall === 'function') {
+          var lr = api.getLastRecall(chatId);
+          if (lr) bits.push(lr.ok ? '上次召回 ' + lr.hits + ' 条' : '上次回退：' + recallReasonText(lr.reason));
+        }
         if (s.updatedAt) {
           try {
             bits.push(new Date(s.updatedAt).toLocaleString('zh-CN'));
@@ -788,6 +806,60 @@
     if (api) api.stop(selectedChatId);
     var el = $('miya-mem-vec-status');
     if (el) el.textContent = '正在停止：当前批次写完就停…';
+  }
+
+  function recallReasonText(reason) {
+    var map = {
+      not_configured: '未配置向量 API',
+      empty_index: '索引为空',
+      model_changed: '模型已更换，请补课',
+      embed_failed: '向量请求失败',
+      no_query: '没有可用对话',
+      dim_mismatch: '向量维度不一致',
+      disabled: '未开启'
+    };
+    return map[reason] || reason || '未知';
+  }
+
+  function refreshRecallControls(chatId) {
+    var st = global.miyaChatStore;
+    if (!st || !chatId) return;
+    var s = st.getChatSettings(chatId) || {};
+    var btn = $('miya-mem-vec-toggle');
+    if (btn) {
+      btn.textContent = s.vectorMemoryEnabled ? '开' : '关';
+      btn.classList.toggle('is-on', !!s.vectorMemoryEnabled);
+    }
+    var topk = $('miya-mem-vec-topk');
+    if (topk && document.activeElement !== topk) topk.value = s.vectorTopK || 6;
+  }
+
+  function toggleVectorRecall() {
+    if (!selectedChatId) return;
+    var st = global.miyaChatStore;
+    if (!st) return;
+    var cid = selectedChatId;
+    var s = st.getChatSettings(cid) || {};
+    var next = !s.vectorMemoryEnabled;
+    var topk = Math.min(20, Math.max(1, parseInt(($('miya-mem-vec-topk') || {}).value, 10) || 6));
+    st.saveChatSettings(cid, { vectorMemoryEnabled: next, vectorTopK: topk }).then(function () {
+      toast(next ? '已开启向量召回' : '已关闭向量召回');
+      if (selectedChatId === cid) {
+        refreshRecallControls(cid);
+        refreshVectorStatus(cid);
+      }
+    });
+  }
+
+  function saveVectorTopK() {
+    if (!selectedChatId) return;
+    var st = global.miyaChatStore;
+    if (!st) return;
+    var cid = selectedChatId;
+    var topk = Math.min(20, Math.max(1, parseInt(($('miya-mem-vec-topk') || {}).value, 10) || 6));
+    st.saveChatSettings(cid, { vectorTopK: topk }).then(function () {
+      if (selectedChatId === cid) refreshRecallControls(cid);
+    });
   }
 
   function saveAutoMemoryTrigger() {

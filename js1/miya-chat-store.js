@@ -1069,6 +1069,10 @@
         if (!Array.isArray(out.megaSummaryList)) out.megaSummaryList = [];
         if (!Array.isArray(out.charMemoryList)) out.charMemoryList = [];
         out.memoryAutoRoundTrigger = Math.min(500, Math.max(0, parseInt(out.memoryAutoRoundTrigger, 10) || 0));
+        out.vectorMemoryEnabled = !!out.vectorMemoryEnabled;
+        out.vectorTopK = Math.min(20, Math.max(1, parseInt(out.vectorTopK, 10) || 6));
+        var vsMin = Number(out.vectorMinScore);
+        out.vectorMinScore = Number.isFinite(vsMin) ? Math.min(1, Math.max(0, vsMin)) : 0.3;
         out.memoryAutoPrompt = String(out.memoryAutoPrompt || '').trim();
         out.megaSummaryPrompt = String(out.megaSummaryPrompt || '').trim();
         if (!Array.isArray(out.momentsMemoryList)) out.momentsMemoryList = [];

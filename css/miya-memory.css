@@ -1126,3 +1126,15 @@
 .miya-memory-app .mm-clip__vec.is-stale {
   color: #b8860b;
 }
+
+/* 向量召回开关 */
+.miya-memory-app .mm-console__field .mm-btn {
+  padding: 6px 16px;
+  font-size: 11px;
+  min-width: 56px;
+}
+.miya-memory-app .mm-console__field .mm-btn.is-on {
+  background: var(--mm-accent);
+  border-color: var(--mm-accent);
+  color: #fff;
+}

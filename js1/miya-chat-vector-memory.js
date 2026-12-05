@@ -26,6 +26,16 @@
   var EMBED_TIMEOUT_MS = 60000;
 
   var stopFlags = Object.create(null);
+  var DEFAULT_TOPK = 6;
+  var DEFAULT_MIN_SCORE = 0.3;
+  var RECALL_MAX_CHARS = 1800;
+  var RECALL_TIMEOUT_MS = 3000;
+  var queryCache = Object.create(null);
+  var lastRecall = Object.create(null);
+
+  function markRecall(chatId, data) {
+    lastRecall[String(chatId)] = Object.assign({ at: Date.now() }, data || {});
+  }
 
   function cfg() {
     if (typeof global.miyaGetApiConfigCached === 'function') {
@@ -269,6 +279,7 @@
   async function status(chatId) {
     var idx = await readIndex(chatId);
     var rows = collectRows(chatId);
+    var settings = chatSettings(chatId);
     var ec = resolveEmbedding();
     var configured = !!(ec.baseUrl && ec.apiKey && ec.model);
     var model = String(idx.model || '');
@@ -298,6 +309,8 @@
       total: total,
       indexed: indexed,
       pending: Math.max(0, total - indexed),
+      recallEnabled: !!(settings && settings.vectorMemoryEnabled),
+      recallTopK: Math.min(20, Math.max(1, parseInt(settings && settings.vectorTopK, 10) || DEFAULT_TOPK)),
       updatedAt: idx.updatedAt || 0
     };
   }
@@ -326,6 +339,220 @@
     mark(rows.sums, 'sum');
     mark(rows.cmems, 'cmem');
     return out;
+  }
+
+  function clampNum(v, lo, hi, fallback) {
+    var n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(hi, Math.max(lo, n));
+  }
+
+  function cosine(a, b) {
+    var dot = 0;
+    var na = 0;
+    var nb = 0;
+    var n = Math.min(a.length, b.length);
+    for (var i = 0; i < n; i++) {
+      var x = a[i];
+      var y = b[i];
+      dot += x * y;
+      na += x * x;
+      nb += y * y;
+    }
+    if (!na || !nb) return 0;
+    return dot / (Math.sqrt(na) * Math.sqrt(nb));
+  }
+
+  function trimBody(value, max) {
+    var s = String(value || '').trim();
+    if (!s) return '';
+    return s.length > max ? s.slice(0, max) + '…' : s;
+  }
+
+  function buildQueryText(chatId, opts) {
+    if (opts && opts.queryText) return String(opts.queryText).trim().slice(0, 1200);
+    var st = store();
+    if (!st || typeof st.getMessages !== 'function') return '';
+    var msgs = [];
+    try {
+      msgs = st.getMessages(chatId) || [];
+    } catch (e) {
+      return '';
+    }
+    var picked = [];
+    for (var i = msgs.length - 1; i >= 0 && picked.length < 4; i--) {
+      var m = msgs[i];
+      if (!m || m.deleted) continue;
+      if (m.role !== 'user' && m.role !== 'assistant') continue;
+      var body = String(m.content || '').trim();
+      if (!body) continue;
+      picked.push((m.role === 'user' ? '用户：' : '角色：') + body);
+    }
+    picked.reverse();
+    return picked.join('\n').slice(-1200);
+  }
+
+  function formatRecallBlock(settings, rows, picked) {
+    var latestShot = null;
+    rows.sums.forEach(function (row) {
+      if (!latestShot || (Number(row.startIndex) || 0) >= (Number(latestShot.startIndex) || 0)) {
+        latestShot = row;
+      }
+    });
+    var megaList = Array.isArray(settings.megaSummaryList) ? settings.megaSummaryList : [];
+    var latestMega = null;
+    megaList.forEach(function (row) {
+      if (row && String(row.content || '').trim()) latestMega = row;
+    });
+
+    var seen = Object.create(null);
+    var selected = [];
+    function add(kind, row, maxLen, priority, score) {
+      if (!row || !row.id || seen[row.id]) return;
+      var body = trimBody(row.content, maxLen);
+      if (!body) return;
+      seen[row.id] = 1;
+      var label = kind === 'cmem' ? '角色记忆' : kind === 'mega' ? '合卷' : '分镜';
+      selected.push({
+        order: Number(row.startIndex) || 0,
+        priority: priority,
+        score: score || 0,
+        text:
+          '【' +
+          label +
+          ' · 消息' +
+          String(row.startIndex || '?') +
+          '-' +
+          String(row.endIndex || '?') +
+          '】\n' +
+          body
+      });
+    }
+
+    /* 先保最近一条分镜，再按相关度补召回，最后才是合卷背景 */
+    add('sum', latestShot, 500, 0, 0);
+    (picked || []).forEach(function (item) {
+      add(item.kind, item.row, 500, 1, item.score);
+    });
+    add('mega', latestMega, 700, 2, 0);
+
+    if (!selected.length) return '';
+    selected.sort(function (a, b) {
+      return a.priority - b.priority || b.score - a.score;
+    });
+
+    var header =
+      '【长期记忆·按需召回】\n以下是根据当前对话从长期记忆中挑选的相关片段（按时间顺序）；与下方「上下文对话」衔接，勿与近期原文重复叙述。\n\n';
+    var chosen = [];
+    var total = header.length;
+    selected.forEach(function (item) {
+      if (total + item.text.length > RECALL_MAX_CHARS && chosen.length) return;
+      chosen.push(item);
+      total += item.text.length + 2;
+    });
+    if (!chosen.length) return '';
+    chosen.sort(function (a, b) {
+      return a.order - b.order;
+    });
+    return header + chosen.map(function (item) { return item.text; }).join('\n\n');
+  }
+
+  /**
+   * 按当前对话召回相关记忆块。
+   * 返回 { ok:true, block, hits } 表示可以替换全量注入；
+   * ok:false 时调用方应回退到原来的全量注入。
+   */
+  async function retrieve(chatId, opts) {
+    opts = opts && typeof opts === 'object' ? opts : {};
+    var settings = chatSettings(chatId);
+    if (!settings.vectorMemoryEnabled) {
+      markRecall(chatId, { ok: false, reason: 'disabled' });
+      return { ok: false, reason: 'disabled' };
+    }
+    if (!isConfigured()) {
+      markRecall(chatId, { ok: false, reason: 'not_configured' });
+      return { ok: false, reason: 'not_configured' };
+    }
+
+    var ec = resolveEmbedding();
+    var idx = await readIndex(chatId);
+    if (!idx.dim || !idx.rows || !Object.keys(idx.rows).length) {
+      markRecall(chatId, { ok: false, reason: 'empty_index' });
+      return { ok: false, reason: 'empty_index' };
+    }
+    if (idx.model && ec.model && idx.model !== ec.model) {
+      markRecall(chatId, { ok: false, reason: 'model_changed' });
+      return { ok: false, reason: 'model_changed' };
+    }
+
+    var queryText = buildQueryText(chatId, opts);
+    if (!queryText) {
+      markRecall(chatId, { ok: false, reason: 'no_query' });
+      return { ok: false, reason: 'no_query' };
+    }
+
+    var qKey = chatId + '|' + ec.model + '|' + hashText(queryText);
+    var now = Date.now();
+    var cached = queryCache[qKey];
+    var qVec = cached && now - cached.at < 60000 ? cached.v : null;
+    if (!qVec) {
+      var timer = 0;
+      try {
+        var vecs = await Promise.race([
+          embedTexts([queryText]),
+          new Promise(function (resolve, reject) {
+            timer = setTimeout(function () {
+              reject(new Error('recall_timeout'));
+            }, RECALL_TIMEOUT_MS);
+          })
+        ]);
+        qVec = new Float32Array(vecs[0]);
+        if (Object.keys(queryCache).length > 40) queryCache = Object.create(null);
+        queryCache[qKey] = { v: qVec, at: now };
+      } catch (e) {
+        markRecall(chatId, { ok: false, reason: 'embed_failed' });
+        return { ok: false, reason: 'embed_failed' };
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+    if (qVec.length !== idx.dim) {
+      markRecall(chatId, { ok: false, reason: 'dim_mismatch' });
+      return { ok: false, reason: 'dim_mismatch' };
+    }
+
+    var topK = Math.min(20, Math.max(1, parseInt(settings.vectorTopK, 10) || DEFAULT_TOPK));
+    var minScore = clampNum(settings.vectorMinScore, 0, 1, DEFAULT_MIN_SCORE);
+    var rows = collectRows(chatId);
+    var candidates = [];
+
+    function scoreList(list, kind) {
+      list.forEach(function (row) {
+        var e = idx.rows[row.id];
+        if (!e || e.kind !== kind) return;
+        if (e.hash !== hashText(rowEmbedText(row))) return;
+        var vec;
+        try {
+          vec = b64ToF32(e.v);
+        } catch (err) {
+          return;
+        }
+        if (vec.length !== qVec.length) return;
+        var score = cosine(qVec, vec);
+        if (score < minScore) return;
+        candidates.push({ kind: kind, row: row, score: score });
+      });
+    }
+    scoreList(rows.sums, 'sum');
+    if (settings.memoryInterop !== false) scoreList(rows.cmems, 'cmem');
+
+    candidates.sort(function (a, b) {
+      return b.score - a.score;
+    });
+    var picked = candidates.slice(0, topK);
+    var block = formatRecallBlock(settings, rows, picked);
+    markRecall(chatId, { ok: true, hits: picked.length, chars: block.length });
+    return { ok: true, block: block, hits: picked.length, total: candidates.length };
   }
 
   function stop(chatId) {
@@ -471,6 +698,11 @@
     normalizeBase: normalizeBase,
     hashText: hashText,
     status: status,
+    retrieve: retrieve,
+    getLastRecall: function (chatId) {
+      return lastRecall[String(chatId)] || null;
+    },
+    cosine: cosine,
     rowStatuses: rowStatuses,
     rowEmbedText: rowEmbedText,
     normalizeTags: normalizeTags,

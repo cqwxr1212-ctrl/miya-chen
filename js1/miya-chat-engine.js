@@ -2573,6 +2573,26 @@
         return applyOfflineMeetLabel(body, m);
     }
 
+    /** 发送前按当前对话召回记忆；未开启/失败时返回 null，走原来的全量注入 */
+    function prepareVectorRecall(chatId, options) {
+        var vm = global.miyaChatVectorMemory;
+        var store = global.miyaChatStore;
+        if (!vm || typeof vm.retrieve !== 'function' || !store) return Promise.resolve(null);
+        if (options.appointmentMode || options.callMode) return Promise.resolve(null);
+        var chat = store.findChat ? store.findChat(chatId) : null;
+        if (chat && chat.type === 'group') return Promise.resolve(null);
+        var settings = store.getChatSettings ? store.getChatSettings(chatId) : null;
+        if (!settings || !settings.vectorMemoryEnabled) return Promise.resolve(null);
+        return vm
+            .retrieve(chatId)
+            .then(function (r) {
+                return r && r.ok ? r : null;
+            })
+            .catch(function () {
+                return null;
+            });
+    }
+
     function buildApiMessages(chatId, userText, opts) {
         opts = opts && typeof opts === 'object' ? opts : {};
         var store = global.miyaChatStore;
@@ -2721,20 +2741,28 @@
         }
 
         var apiMessages = [{ role: 'system', content: systemContent }];
+        var vectorRecall = opts && opts._vectorRecall;
+        var useVectorRecall = !!(vectorRecall && vectorRecall.ok && vectorRecall.block);
         var awInject = global.MiyaChatAwareness;
-        var summaryBlock =
-            awInject && typeof awInject.buildSummaryContextBlock === 'function'
+        var summaryBlock = useVectorRecall
+            ? ''
+            : awInject && typeof awInject.buildSummaryContextBlock === 'function'
                 ? awInject.buildSummaryContextBlock(settings)
                 : '';
-        if (summaryBlock) {
+        if (useVectorRecall) {
+            if (vectorRecall.block) {
+                apiMessages.push({ role: 'system', content: vectorRecall.block });
+            }
+        } else if (summaryBlock) {
             apiMessages.push({ role: 'system', content: summaryBlock });
         }
         var memExtract = global.MiyaChatMemoryExtract;
-        var charMemBlock =
-            memExtract && typeof memExtract.buildCharMemoryContextBlock === 'function'
+        var charMemBlock = useVectorRecall
+            ? ''
+            : memExtract && typeof memExtract.buildCharMemoryContextBlock === 'function'
                 ? memExtract.buildCharMemoryContextBlock(settings)
                 : '';
-        if (charMemBlock) {
+        if (!useVectorRecall && charMemBlock) {
             apiMessages.push({ role: 'system', content: charMemBlock });
         }
         var mmApi = global.MiyaChatMoments;
@@ -3887,6 +3915,11 @@
                 if (typeof global.miyaYieldToMain === 'function') {
                     return global.miyaYieldToMain();
                 }
+            })
+            .then(function () {
+                return prepareVectorRecall(chatId, options).then(function (recall) {
+                    if (recall) options._vectorRecall = recall;
+                });
             })
             .then(function () {
             var built = buildApiMessages(chatId, '', options);
