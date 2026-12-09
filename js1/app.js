@@ -418,7 +418,27 @@
     },
     deep: function () {
       if (window.miyaDeepApp && window.miyaDeepApp.open) window.miyaDeepApp.open();
+    },
+    apps: function () {
+      if (window.miyaAppsApp && window.miyaAppsApp.open) window.miyaAppsApp.open();
+    },
+    log: function () {
+      if (window.miyaLogApp && window.miyaLogApp.open) window.miyaLogApp.open();
     }
+  };
+
+  /** 应用抽屉用的注册表：只暴露已实现的 App，图标/名称与桌面一致 */
+  window.miyaAppRegistry = function () {
+    var keys = Object.keys(APP_HANDLERS).filter(function (key) {
+      return key !== 'apps';
+    });
+    return keys.map(function (key) {
+      return {
+        key: key,
+        label: NAMES[key] || key,
+        icon: SVG[key] || ''
+      };
+    });
   };
 
   /* 安卓：打开全屏应用后，同一次触摸的 ghost click 会落到新页面按钮上（如设置→运转规则） */

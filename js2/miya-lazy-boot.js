@@ -177,6 +177,18 @@
         'js2/miya-fun-sayguess-app.js?v=9',
         'js2/miya-fun-app.js?v=2'
       ]
+    },
+    appsUi: {
+      css: [],
+      js: ['js2/miya-apps-app.js?v=2']
+    },
+    logUi: {
+      css: ['css/miya-log.css?v=2'],
+      js: [
+        'js2/miya-forum-store.js?v=9',
+        'js2/miya-log-comments.js?v=2',
+        'js2/miya-log-app.js?v=4'
+      ]
     }
   };
 
@@ -192,7 +204,9 @@
     cstore: ['cstoreUi'],
     memory: ['memoryUi'],
     match: ['matchUi'],
-    fun: ['funUi']
+    fun: ['funUi'],
+    apps: ['appsUi'],
+    log: ['logUi']
   };
 
   var loadedCss = Object.create(null);
