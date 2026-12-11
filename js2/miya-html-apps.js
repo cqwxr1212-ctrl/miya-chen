@@ -14,6 +14,14 @@
   var DB_NAME = 'miya-html-apps-v1';
   var DB_VERSION = 1;
   var MAX_SIZE = 12 * 1024 * 1024;
+  var ICON_KEYS = [
+    'chat', 'contacts', 'memory', 'notes', 'music', 'itinerary', 'weather',
+    'cstore', 'store', 'pet', 'log', 'couple', 'theater', 'match', 'fun',
+    'deep', 'pen', 'memo', 'book', 'beauty', 'set'
+  ];
+  function randomIconKey() {
+    return ICON_KEYS[Math.floor(Math.random() * ICON_KEYS.length)] || 'chat';
+  }
   var dbPromise = null;
 
   function openDb() {
@@ -136,6 +144,7 @@
       name: cleanName(file.name),
       fileName: String(file.name || 'app.html'),
       size: file.size || html.length,
+      iconKey: randomIconKey(),
       createdAt: now,
       updatedAt: now
     };
@@ -170,6 +179,17 @@
     return meta;
   }
 
+  async function setIcon(id, patch) {
+    var meta = await read('meta', 'get', id);
+    if (!meta) return null;
+    patch = patch && typeof patch === 'object' ? patch : {};
+    if (patch.iconKey !== undefined) meta.iconKey = String(patch.iconKey || '').trim();
+    if (patch.iconData !== undefined) meta.iconData = String(patch.iconData || '');
+    meta.updatedAt = Date.now();
+    await write('meta', 'put', meta);
+    return meta;
+  }
+
   async function remove(id) {
     await write('files', 'delete', id).catch(function () {});
     await write('storage', 'delete', id).catch(function () {});
@@ -192,6 +212,8 @@
     add: add,
     get: get,
     rename: rename,
+    setIcon: setIcon,
+    ICON_KEYS: ICON_KEYS,
     remove: remove,
     getStorage: getStorage,
     saveStorage: saveStorage

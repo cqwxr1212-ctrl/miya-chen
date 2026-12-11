@@ -181,8 +181,8 @@
     appsUi: {
       css: [],
       js: [
-        'js2/miya-html-apps.js?v=1',
-        'js2/miya-apps-app.js?v=5'
+        'js2/miya-html-apps.js?v=2',
+        'js2/miya-apps-app.js?v=10'
       ]
     },
     logUi: {

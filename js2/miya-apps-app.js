@@ -22,10 +22,14 @@
 
   var state = {
     tab: 'mine',
+    view: 'theme',
+    q: '',
+    focusSearch: false,
+    iconTarget: '',
     apps: [],
     loading: true,
     root: null,
-    body: null,
+    viewEl: null,
     player: null,
     frame: null,
     spinner: null,
@@ -75,19 +79,291 @@
     });
   }
 
+  function fallbackIconKey(app) {
+    var keys = registry().map(function (item) {
+      return item.key;
+    });
+    if (!keys.length) return 'chat';
+    var id = String((app && app.id) || (app && app.name) || '');
+    var h = 0;
+    for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+    return keys[h % keys.length] || 'chat';
+  }
+
+  function appIconItem(app) {
+    var key = (app && app.iconKey) || fallbackIconKey(app);
+    var list = registry();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].key === key) return list[i];
+    }
+    return list[0] || null;
+  }
+
+  function appIconHtml(app, cls) {
+    if (app && app.iconData) {
+      return (
+        '<span class="' + cls + ' ' + cls + '--image">' +
+          '<img src="' + esc(app.iconData) + '" alt="">' +
+        '</span>'
+      );
+    }
+    var item = appIconItem(app);
+    if (item && item.icon) return '<span class="' + cls + '">' + item.icon + '</span>';
+    return (
+      '<span class="' + cls + ' ' + cls + '--glyph">' +
+      esc(String((app && app.name) || 'A').slice(0, 1)) +
+      '</span>'
+    );
+  }
+
+  function imageFileToDataUrl(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file || !/^image\//i.test(String(file.type || ''))) {
+        reject(new Error('不是图片文件'));
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        reject(new Error('图片超过 5MB'));
+        return;
+      }
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var size = 160;
+          var canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          var ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#f4efe5';
+          ctx.fillRect(0, 0, size, size);
+          var scale = Math.max(size / img.width, size / img.height);
+          var w = img.width * scale;
+          var h = img.height * scale;
+          ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+          URL.revokeObjectURL(url);
+          resolve(canvas.toDataURL('image/jpeg', 0.85));
+        } catch (e) {
+          URL.revokeObjectURL(url);
+          reject(e);
+        }
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        reject(new Error('图片读取失败'));
+      };
+      img.src = url;
+    });
+  }
+
+  var SUB = {
+    chat: 'DAILY', contacts: 'PEOPLE', memory: 'MEMORY', notes: 'LIFE', music: 'SOUND',
+    itinerary: 'TRACE', weather: 'WEATHER', cstore: 'STORE', store: 'OFFLINE', pet: 'TYPE',
+    log: 'ARCHIVE', couple: 'TOGETHER', theater: 'THEATER', match: 'MATCH', fun: 'FUN',
+    deep: 'DIVE', pen: 'SIM', memo: 'FORUM', book: 'WORLD', beauty: 'STYLE', set: 'SYSTEM'
+  };
+  var NO = {
+    chat: '01', contacts: '02', memory: '03', notes: '04', music: '05',
+    itinerary: '06', weather: '07', cstore: '08', store: '09', pet: '10',
+    log: '11', couple: '12', theater: '13', match: '14', fun: '15',
+    deep: '16', pen: '17', memo: '18', book: '19', beauty: '20', set: '21'
+  };
+
+  function themeIcon(item, cls) {
+    if (item && item.icon) return '<span class="' + cls + '">' + item.icon + '</span>';
+    return (
+      '<span class="' + cls + ' mth-photo__img--glyph">' +
+      esc(String((item && (item.label || item.name)) || 'A').slice(0, 1)) +
+      '</span>'
+    );
+  }
+
+  function themeSection(title, en, cards) {
+    if (!cards) return '';
+    return (
+      '<section class="mth-sec" data-group>' +
+        '<div class="mth-sec-head"><h2>' + esc(title) + '</h2><em>' + esc(en) + '</em></div>' +
+        '<div class="mth-grid">' + cards + '</div>' +
+      '</section>'
+    );
+  }
+
+  function themeSystemCard(item) {
+    var label = item.label || item.key;
+    var sub = SUB[item.key] || String(item.key).toUpperCase();
+    var no = NO[item.key] || '';
+    return (
+      '<button type="button" class="mth-card" data-card data-name="' + esc(label + ' ' + sub) + '" data-ma-sys="' + esc(item.key) + '">' +
+        '<span class="mth-photo">' +
+          '<span class="mth-tape"></span>' +
+          themeIcon(item, 'mth-photo__img') +
+          '<span class="mth-no">' + esc(no) + '</span>' +
+        '</span>' +
+        '<span class="mth-name">' + esc(label) + '</span>' +
+        '<span class="mth-sub">' + esc(sub) + '</span>' +
+      '</button>'
+    );
+  }
+
+  function themeMyCard(app, index) {
+    return (
+      '<article class="mth-card" data-card data-name="' + esc((app.name || '') + ' html') + '">' +
+        '<button type="button" class="mth-card__open" data-ma-play="' + esc(app.id) + '">' +
+          '<span class="mth-photo">' +
+            '<span class="mth-tape"></span>' +
+            appIconHtml(app, 'mth-photo__img') +
+            '<span class="mth-no">A' + (index + 1) + '</span>' +
+          '</span>' +
+          '<span class="mth-name">' + esc(app.name) + '</span>' +
+          '<span class="mth-sub">HTML · ' + esc(fmtSize(app.size)) + '</span>' +
+        '</button>' +
+      '</article>'
+    );
+  }
+
+  function themeUploadCard() {
+    return (
+      '<button type="button" class="mth-card mth-card--upload" data-card data-name="导入 html" data-ma-import>' +
+        '<span class="mth-photo mth-photo--upload"><span class="mth-photo__img mth-photo__img--plus">＋</span></span>' +
+        '<span class="mth-name">导入 HTML</span>' +
+        '<span class="mth-sub">ADD APP</span>' +
+      '</button>'
+    );
+  }
+
+  function viewToggle(target, label, cls) {
+    return (
+      '<button type="button" class="' + cls + '" data-ma-view="' + target + '" title="切换到' +
+      (target === 'simple' ? '简洁版' : '主题版') + '">' + label + '</button>'
+    );
+  }
+
+  function renderThemeSystem() {
+    var all = registry();
+    var byKey = {};
+    all.forEach(function (item) {
+      byKey[item.key] = item;
+    });
+    var used = {};
+    var html = '';
+    GROUPS.forEach(function (group) {
+      var cards = [];
+      group.keys.forEach(function (key) {
+        if (used[key] || !byKey[key]) return;
+        used[key] = 1;
+        cards.push(themeSystemCard(byKey[key]));
+      });
+      if (cards.length) {
+        html += themeSection(
+          group.title,
+          group.title === '常用' ? 'DAILY' : group.title === '生活' ? 'LIFE' : group.title === '玩法' ? 'PLAY' : 'TOOLS',
+          cards.join('')
+        );
+      }
+    });
+    var rest = all.filter(function (item) {
+      return !used[item.key];
+    });
+    if (rest.length) html += themeSection('更多', 'MORE', rest.map(themeSystemCard).join(''));
+    return html || '<div class="mth-empty"><p class="mth-empty__script">Empty</p><p>没有系统应用</p></div>';
+  }
+
+  function renderThemeMine() {
+    var apps = state.apps;
+    var head =
+      '<div class="mth-repo-head">' +
+        '<div><p class="mth-repo-count">我的应用 · ' + apps.length + ' 个</p>' +
+        '<p class="mth-hint">单文件 HTML · 沙箱运行；改名 / 导出 / 删除在「简」里</p></div>' +
+        '<button type="button" class="mth-import" data-ma-import>' +
+          (state.importing ? '导入中…' : '＋ 导入 HTML') +
+        '</button>' +
+      '</div>';
+    if (state.loading) {
+      return head + '<div class="mth-empty"><p>读取中…</p></div>';
+    }
+    var cards = apps.map(themeMyCard).join('') + themeUploadCard();
+    return head + '<div class="mth-grid">' + cards + '</div>';
+  }
+
+  function renderTheme() {
+    var isMine = state.tab === 'mine';
+    return (
+      '<div class="mth-shell">' +
+        '<aside class="mth-rail">' +
+          '<div class="mth-brand">APP DRAWER</div>' +
+          '<button type="button" class="mth-tab' + (isMine ? '' : ' is-active') + '" data-ma-tab="system">' +
+            '<svg viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="14" y="4" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="4" y="14" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="14" y="14" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.4"/></svg>' +
+            '<span>系统</span>' +
+          '</button>' +
+          '<button type="button" class="mth-tab' + (isMine ? ' is-active' : '') + '" data-ma-tab="mine">' +
+            '<svg viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>' +
+            '<span>我的</span>' +
+          '</button>' +
+          '<div class="mth-spacer"></div>' +
+          '<button type="button" class="mth-search-btn" data-ma-search aria-label="搜索">⌕</button>' +
+        '</aside>' +
+        '<div class="mth-main">' +
+          '<header class="mth-head">' +
+            '<div><p class="mth-eyebrow">APP DRAWER · NO.01</p><h1 class="mth-title">应用</h1></div>' +
+            '<div class="mth-actions">' +
+              viewToggle('simple', '简', 'mth-view-toggle') +
+              '<button type="button" class="mth-close" data-ma-close aria-label="关闭">×</button>' +
+            '</div>' +
+          '</header>' +
+          '<div class="mth-search"><span class="mth-search__ico">⌕</span><input id="ma-search" placeholder="搜索应用" autocomplete="off"><span class="mth-search__ico">☰</span></div>' +
+          '<div class="mth-content">' + (isMine ? renderThemeMine() : renderThemeSystem()) + '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderSimple() {
+    var isMine = state.tab === 'mine';
+    return (
+      '<header class="ma-head">' +
+        '<button type="button" class="ma-back" data-ma-close aria-label="关闭">←</button>' +
+        '<div class="ma-head__main"><p class="ma-kicker">APPLICATIONS</p><h1 class="ma-title">应用</h1></div>' +
+        viewToggle('theme', '主', 'ma-view-toggle') +
+      '</header>' +
+      '<nav class="ma-tabs" aria-label="应用分类">' +
+        '<button type="button" class="ma-tab' + (isMine ? ' is-active' : '') + '" data-ma-tab="mine">我的应用</button>' +
+        '<button type="button" class="ma-tab' + (isMine ? '' : ' is-active') + '" data-ma-tab="system">系统应用</button>' +
+      '</nav>' +
+      '<div class="ma-search"><span class="ma-search__ico">⌕</span><input id="ma-search" placeholder="搜索应用" autocomplete="off"><span class="ma-search__ico">☰</span></div>' +
+      '<main class="ma-body">' + (isMine ? renderMine() : renderSystem()) + '</main>'
+    );
+  }
+
+  function applyFilter() {
+    var el = state.viewEl;
+    if (!el) return;
+    var q = String(state.q || '').trim().toLowerCase();
+    Array.prototype.forEach.call(el.querySelectorAll('[data-card]'), function (card) {
+      var name = String(card.getAttribute('data-name') || '').toLowerCase();
+      card.style.display = !q || name.indexOf(q) >= 0 ? '' : 'none';
+    });
+    Array.prototype.forEach.call(el.querySelectorAll('[data-group]'), function (group) {
+      var any = Array.prototype.some.call(group.querySelectorAll('[data-card]'), function (card) {
+        return card.style.display !== 'none';
+      });
+      group.style.display = any ? '' : 'none';
+    });
+  }
+
   /* ---------------- 我的应用 ---------------- */
 
   function renderMine() {
     var apps = state.apps;
     var cards = apps.map(function (app) {
       return (
-        '<article class="ma-card" data-ma-id="' + esc(app.id) + '">' +
+        '<article class="ma-card" data-card data-name="' + esc((app.name || '') + ' html') + '" data-ma-id="' + esc(app.id) + '">' +
           '<button type="button" class="ma-card__open" data-ma-play="' + esc(app.id) + '">' +
-            '<span class="ma-card__glyph">' + esc(String(app.name || 'A').slice(0, 1)) + '</span>' +
+            appIconHtml(app, 'ma-card__glyph') +
             '<span class="ma-card__name">' + esc(app.name) + '</span>' +
             '<span class="ma-card__meta">' + esc(fmtSize(app.size)) + ' · ' + esc(fmtDate(app.createdAt)) + '</span>' +
           '</button>' +
           '<div class="ma-card__acts">' +
+            '<button type="button" data-ma-icon="' + esc(app.id) + '">图标</button>' +
             '<button type="button" data-ma-rename="' + esc(app.id) + '">改名</button>' +
             '<button type="button" data-ma-export="' + esc(app.id) + '">导出</button>' +
             '<button type="button" data-ma-del="' + esc(app.id) + '">删除</button>' +
@@ -128,7 +404,7 @@
         esc(String(item.label || item.key).slice(0, 1)) +
         '</span>';
     return (
-      '<button type="button" class="ma-sys" data-ma-sys="' + esc(item.key) + '">' +
+      '<button type="button" class="ma-sys" data-card data-name="' + esc((item.label || item.key) + ' ' + (SUB[item.key] || '')) + '" data-ma-sys="' + esc(item.key) + '">' +
         icon +
         '<span class="ma-sys__label">' + esc(item.label || item.key) + '</span>' +
       '</button>'
@@ -171,14 +447,27 @@
   }
 
   function render() {
-    if (!state.body) return;
-    var keepTop = state.body.scrollTop;
-    state.body.innerHTML = state.tab === 'system' ? renderSystem() : renderMine();
-    var tabs = state.root.querySelectorAll('[data-ma-tab]');
-    Array.prototype.forEach.call(tabs, function (btn) {
-      btn.classList.toggle('is-active', btn.getAttribute('data-ma-tab') === state.tab);
-    });
-    state.body.scrollTop = keepTop;
+    if (!state.viewEl) return;
+    var keepTop = state.viewEl.scrollTop;
+    state.viewEl.className = 'ma-view ' + (state.view === 'simple' ? 'ma-view--simple' : 'ma-view--theme');
+    state.viewEl.innerHTML = state.view === 'simple' ? renderSimple() : renderTheme();
+    state.root.classList.toggle('is-simple', state.view === 'simple');
+    var input = state.viewEl.querySelector('#ma-search');
+    if (input) {
+      input.value = state.q;
+      input.addEventListener('input', function () {
+        state.q = input.value;
+        applyFilter();
+      });
+      if (state.focusSearch) {
+        state.focusSearch = false;
+        try {
+          input.focus({ preventScroll: true });
+        } catch (e) {}
+      }
+    }
+    applyFilter();
+    state.viewEl.scrollTop = keepTop;
   }
 
   function loadApps() {
@@ -428,6 +717,16 @@
       });
   }
 
+  function showIconSheet() {
+    var sheet = state.root && state.root.querySelector('[data-ma-icon-sheet]');
+    if (sheet) sheet.hidden = false;
+  }
+
+  function hideIconSheet() {
+    var sheet = state.root && state.root.querySelector('[data-ma-icon-sheet]');
+    if (sheet) sheet.hidden = true;
+  }
+
   function closePlayer() {
     if (!state.player || state.player.hidden) return;
     flushStorage();
@@ -457,19 +756,18 @@
     root.className = 'ma-app';
     root.hidden = true;
     root.innerHTML =
-      '<header class="ma-head">' +
-        '<button type="button" class="ma-back" data-ma-close aria-label="关闭">←</button>' +
-        '<div class="ma-head__main">' +
-          '<p class="ma-kicker">APPLICATIONS</p>' +
-          '<h1 class="ma-title">应用</h1>' +
-        '</div>' +
-      '</header>' +
-      '<nav class="ma-tabs" aria-label="应用分类">' +
-        '<button type="button" class="ma-tab is-active" data-ma-tab="mine">我的应用</button>' +
-        '<button type="button" class="ma-tab" data-ma-tab="system">系统应用</button>' +
-      '</nav>' +
-      '<main class="ma-body"></main>' +
+      '<div class="ma-view" data-ma-view-host></div>' +
       '<input type="file" accept=".html,.htm,text/html" multiple hidden data-ma-file>' +
+      '<input type="file" accept="image/*" hidden data-ma-icon-file>' +
+      '<div class="ma-icon-sheet" data-ma-icon-sheet hidden>' +
+        '<div class="ma-icon-sheet__veil" data-ma-icon-cancel></div>' +
+        '<div class="ma-icon-sheet__card">' +
+          '<p class="ma-icon-sheet__title">应用图标</p>' +
+          '<button type="button" class="ma-icon-sheet__btn ma-icon-sheet__btn--primary" data-ma-icon-upload>上传新图片</button>' +
+          '<button type="button" class="ma-icon-sheet__btn" data-ma-icon-remove>删除当前图片</button>' +
+          '<button type="button" class="ma-icon-sheet__btn" data-ma-icon-cancel>取消</button>' +
+        '</div>' +
+      '</div>' +
       '<div class="ma-player" data-ma-player hidden>' +
         '<header class="ma-player__head">' +
           '<button type="button" class="ma-player__back" data-ma-player-close aria-label="关闭">←</button>' +
@@ -485,7 +783,7 @@
       '</div>';
     document.body.appendChild(root);
     state.root = root;
-    state.body = root.querySelector('.ma-body');
+    state.viewEl = root.querySelector('[data-ma-view-host]');
     state.player = root.querySelector('[data-ma-player]');
     state.frame = root.querySelector('[data-ma-frame]');
     state.spinner = root.querySelector('[data-ma-player-loading]');
@@ -529,6 +827,21 @@
         else close();
         return;
       }
+      var viewBtn = t.closest('[data-ma-view="simple"], [data-ma-view="theme"]');
+      if (viewBtn) {
+        state.view = viewBtn.getAttribute('data-ma-view') === 'simple' ? 'simple' : 'theme';
+        state.q = '';
+        try {
+          localStorage.setItem('miyaAppsView', state.view);
+        } catch (e) {}
+        render();
+        return;
+      }
+      if (t.closest('[data-ma-search]')) {
+        state.focusSearch = true;
+        render();
+        return;
+      }
       var tab = t.closest('[data-ma-tab]');
       if (tab) {
         state.tab = tab.getAttribute('data-ma-tab');
@@ -538,6 +851,45 @@
       if (t.closest('[data-ma-import]')) {
         var input = root.querySelector('[data-ma-file]');
         if (input) input.click();
+        return;
+      }
+      var iconBtn = t.closest('[data-ma-icon]');
+      if (iconBtn) {
+        var iconId = iconBtn.getAttribute('data-ma-icon');
+        state.iconTarget = iconId;
+        var iconApp = findApp(iconId);
+        if (iconApp && iconApp.iconData) {
+          showIconSheet();
+        } else {
+          var iconInput0 = root.querySelector('[data-ma-icon-file]');
+          if (iconInput0) iconInput0.click();
+        }
+        return;
+      }
+      if (t.closest('[data-ma-icon-cancel]')) {
+        hideIconSheet();
+        return;
+      }
+      if (t.closest('[data-ma-icon-upload]')) {
+        hideIconSheet();
+        var iconInputUp = root.querySelector('[data-ma-icon-file]');
+        if (iconInputUp) iconInputUp.click();
+        return;
+      }
+      if (t.closest('[data-ma-icon-remove]')) {
+        var removeId = state.iconTarget;
+        hideIconSheet();
+        var iconApi = global.miyaHtmlApps;
+        if (!removeId || !iconApi || typeof iconApi.setIcon !== 'function') return;
+        iconApi
+          .setIcon(removeId, { iconData: '' })
+          .then(function () {
+            toast('已恢复默认图标');
+            return loadApps();
+          })
+          .catch(function () {
+            toast('恢复默认图标失败');
+          });
         return;
       }
       var play = t.closest('[data-ma-play]');
@@ -571,9 +923,31 @@
     });
 
     root.addEventListener('change', function (e) {
-      if (e.target && e.target.matches && e.target.matches('[data-ma-file]')) {
+      if (!e.target || !e.target.matches) return;
+      if (e.target.matches('[data-ma-file]')) {
         importFiles(e.target.files);
         e.target.value = '';
+        return;
+      }
+      if (e.target.matches('[data-ma-icon-file]')) {
+        var file = e.target.files && e.target.files[0];
+        var id = state.iconTarget;
+        e.target.value = '';
+        state.iconTarget = '';
+        if (!file || !id) return;
+        var api = global.miyaHtmlApps;
+        imageFileToDataUrl(file)
+          .then(function (dataUrl) {
+            if (!api || typeof api.setIcon !== 'function') throw new Error('图标功能未加载');
+            return api.setIcon(id, { iconData: dataUrl });
+          })
+          .then(function () {
+            toast('图标已更新');
+            return loadApps();
+          })
+          .catch(function (err) {
+            toast('更换图标失败：' + ((err && err.message) || err));
+          });
       }
     });
 
@@ -590,6 +964,11 @@
     ensureRoot();
     state.root.hidden = false;
     state.tab = 'mine';
+    state.q = '';
+    try {
+      var savedView = localStorage.getItem('miyaAppsView');
+      if (savedView === 'simple' || savedView === 'theme') state.view = savedView;
+    } catch (e) {}
     requestAnimationFrame(function () {
       state.root.classList.add('is-open');
     });
@@ -599,6 +978,7 @@
 
   function close() {
     if (!state.root || state.root.hidden) return;
+    hideIconSheet();
     if (state.player && !state.player.hidden) closePlayer();
     state.root.classList.remove('is-open');
     setTimeout(function () {
