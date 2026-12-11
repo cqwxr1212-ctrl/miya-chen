@@ -6,6 +6,9 @@
   z-index: 8800;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
+  /* iOS 固定到桌面后状态栏会盖住顶部，留出安全区 */
+  padding-top: env(safe-area-inset-top, 0px);
   background: var(--mc-bg-warm, #f4f2ee);
   color: var(--mc-ink, #111);
   transform: translateY(14px);
