@@ -16,7 +16,8 @@
     chain: '成语接龙 / 故事接龙',
     undercover: '谁是卧底',
     escape: '密室逃脱',
-    custom: '自定义游戏'
+    custom: '自定义游戏',
+    theater: '小剧场'
   };
 
   function toast(msg) {
@@ -32,7 +33,19 @@
 
   function openGame(id) {
     if (id === 'custom') {
-      toast('自定义游戏稍后开放 · 可上传自己的玩法');
+      if (global.miyaFunCustomApp && typeof global.miyaFunCustomApp.open === 'function') {
+        global.miyaFunCustomApp.open();
+      } else {
+        toast('自定义玩法加载中，请稍后再试');
+      }
+      return;
+    }
+    if (id === 'theater') {
+      if (global.miyaFunCustomApp && typeof global.miyaFunCustomApp.openTheater === 'function') {
+        global.miyaFunCustomApp.openTheater();
+      } else {
+        toast('小剧场加载中，请稍后再试');
+      }
       return;
     }
     if (id === 'sayguess') {

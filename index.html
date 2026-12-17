@@ -17,12 +17,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link id="miya-google-fonts" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cinzel:wght@400;500;600&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=Great+Vibes&family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500&family=Italiana&family=Jost:wght@200;300;400;500&family=Long+Cang&family=LXGW+WenKai+SC&family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@300;400;600&family=Noto+Sans+SC:wght@300;400;500&family=Nunito:wght@600;700;800&family=Outfit:wght@200;300;400;500&family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=ZCOOL+XiaoWei&family=Zhi+Mang+Xing&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <noscript><link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cinzel:wght@400;500;600&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=Great+Vibes&family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500&family=Italiana&family=Jost:wght@200;300;400;500&family=Long+Cang&family=LXGW+WenKai+SC&family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@300;400;600&family=Noto+Sans+SC:wght@300;400;500&family=Nunito:wght@600;700;800&family=Outfit:wght@200;300;400;500&family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=ZCOOL+XiaoWei&family=Zhi+Mang+Xing&display=swap" rel="stylesheet"></noscript>
-  <link rel="stylesheet" href="css/style.css?v=36">
+  <link rel="stylesheet" href="css/style.css?v=37">
   <link rel="stylesheet" href="css/miya-desk-p1-weekcal.css?v=12">
   <link rel="stylesheet" href="css/miya-desk-p2.css?v=14">
   <link rel="stylesheet" href="css/miya-desk-p3.css?v=1">
   <link rel="stylesheet" href="css/miya-desk-p4.css?v=4">
   <link rel="stylesheet" href="css/miya-desk-custom.css?v=35">
+  <link rel="stylesheet" href="css/miya-desk-fixed-apps.css?v=1">
   <link rel="stylesheet" href="css/miya-desk-wg-4x1.css?v=9">
   <link rel="stylesheet" href="css/miya-desk-wg-4x2.css?v=13">
   <link rel="stylesheet" href="css/miya-desk-wg-4x3.css?v=11">
@@ -455,8 +456,8 @@
       </div>
 
       <!-- 下方应用 + 叠放拍立得 -->
-      <button class="ic" data-app="memory"><span class="ic__box glass" data-i="memory"></span><span class="ic__lbl">记忆</span></button>
-      <button class="ic" data-app="chat"><span class="ic__box glass" data-i="chat"></span><span class="ic__lbl">聊天</span></button>
+      <button class="ic ic--slot-memory" data-app="memory"><span class="ic__box glass" data-i="memory"></span><span class="ic__lbl">记忆</span></button>
+      <button class="ic ic--slot-chat" data-app="chat"><span class="ic__box glass" data-i="chat"></span><span class="ic__lbl">聊天</span></button>
 
       <article class="wg wg-polaroid" aria-label="拍立得">
         <div class="wg-polaroid__stack">
@@ -477,8 +478,8 @@
         </div>
       </article>
 
-      <button class="ic" data-app="beauty"><span class="ic__box glass" data-i="beauty"></span><span class="ic__lbl">美化</span></button>
-      <button class="ic" data-app="store"><span class="ic__box glass" data-i="store"></span><span class="ic__lbl">线下</span></button>
+      <button class="ic ic--slot-beauty" data-app="beauty"><span class="ic__box glass" data-i="beauty"></span><span class="ic__lbl">美化</span></button>
+      <button class="ic ic--slot-store" data-app="store"><span class="ic__box glass" data-i="store"></span><span class="ic__lbl">线下</span></button>
     </main>
 
     <!-- 第二页 · 底片匣手帐 -->
@@ -4514,7 +4515,7 @@
 
         <div class="fn-sec-head">
           <h2 class="fn-sec-title">Custom</h2>
-          <span class="fn-sec-meta">upload</span>
+          <span class="fn-sec-meta">rules</span>
         </div>
 
         <button type="button" class="fn-custom" data-fn-game="custom" aria-label="自定义游戏">
@@ -4524,7 +4525,26 @@
           <span class="fn-custom__copy">
             <span class="fn-custom__kicker">Your rules</span>
             <span class="fn-custom__name">自定义游戏</span>
-            <span class="fn-custom__desc">上传自己的玩法，和角色一起开局</span>
+            <span class="fn-custom__desc">写一条规则，和 TA 开一局</span>
+          </span>
+          <span class="fn-custom__chev" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+        </button>
+
+        <div class="fn-sec-head">
+          <h2 class="fn-sec-title">Theater</h2>
+          <span class="fn-sec-meta">read only</span>
+        </div>
+
+        <button type="button" class="fn-custom fn-custom--theater" data-fn-game="theater" aria-label="小剧场">
+          <span class="fn-custom__plus" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M8 6.5l10 5.5-10 5.5V6.5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          </span>
+          <span class="fn-custom__copy">
+            <span class="fn-custom__kicker">Short plays</span>
+            <span class="fn-custom__name">小剧场</span>
+            <span class="fn-custom__desc">导入关键词剧本 · 读取记忆但不写入</span>
           </span>
           <span class="fn-custom__chev" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -4697,6 +4717,9 @@
       <div class="sg-toast" id="sg-toast" role="status"></div>
     </div>
   </div>
+
+  <!-- 娱乐 · 自定义玩法 -->
+  <div class="miya-fun-custom" id="miya-fun-custom" hidden aria-hidden="true"></div>
 
   <!-- 行程轨迹 · Itinerary -->
   <div class="miya-itinerary-app" id="miya-itinerary-app" hidden aria-hidden="true">
@@ -6858,7 +6881,7 @@
 
   <script defer src="js2/miya-storage.js?v=15"></script>
   <script defer src="js2/miya-perf.js?v=3"></script>
-  <script defer src="js2/miya-lazy-boot.js?v=45"></script>
+  <script defer src="js2/miya-lazy-boot.js?v=53"></script>
   <script defer src="js1/miya-bg-timer.js?v=1"></script>
   <script defer src="js2/miya-zip-store.js?v=4"></script>
   <script defer src="js1/jszip.min.js"></script>
@@ -7005,5 +7028,6 @@
 
   <script defer src="miya-auth/auth.js?v=5"></script>
   <script defer src="js1/app.js?v=61"></script>
+  <script defer src="js2/miya-desk-fixed-apps.js?v=5"></script>
 </body>
 </html>

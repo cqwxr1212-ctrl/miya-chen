@@ -349,10 +349,10 @@ html, body {
 }
 
 
-.desk--p1 > .ic[data-app="memory"] { grid-column: 3; grid-row: 6; }
-.desk--p1 > .ic[data-app="chat"] { grid-column: 4; grid-row: 6; }
-.desk--p1 > .ic[data-app="beauty"] { grid-column: 3; grid-row: 7; }
-.desk--p1 > .ic[data-app="store"] { grid-column: 4; grid-row: 7; }
+.desk--p1 > .ic--slot-memory { grid-column: 3; grid-row: 6; }
+.desk--p1 > .ic--slot-chat { grid-column: 4; grid-row: 6; }
+.desk--p1 > .ic--slot-beauty { grid-column: 3; grid-row: 7; }
+.desk--p1 > .ic--slot-store { grid-column: 4; grid-row: 7; }
 
 /* 音乐播放器 · INS 灰白韩系 */
 .wg-player {

@@ -169,13 +169,17 @@
       ]
     },
     funUi: {
-      css: ['css/miya-fun.css?v=3', 'css/miya-fun-sayguess.css?v=5'],
+      css: ['css/miya-fun.css?v=3', 'css/miya-fun-sayguess.css?v=5', 'css/miya-fun-custom.css?v=4'],
       js: [
         'js2/miya-forum-bridge.js?v=17',
         'js2/miya-fun-sayguess-store.js?v=3',
         'js2/miya-fun-sayguess-bridge.js?v=6',
         'js2/miya-fun-sayguess-app.js?v=9',
-        'js2/miya-fun-app.js?v=2'
+        'js2/miya-fun-rules.js?v=1',
+        'js2/miya-fun-engine.js?v=2',
+        'js2/miya-fun-theater.js?v=2',
+        'js2/miya-fun-custom-app.js?v=6',
+        'js2/miya-fun-app.js?v=4'
       ]
     },
     appsUi: {

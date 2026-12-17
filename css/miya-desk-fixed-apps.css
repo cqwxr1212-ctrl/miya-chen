@@ -1,0 +1,89 @@
+/* 固定布局 · 第一页 app / 底部 3 格重排 */
+
+html[data-miya-desk-layout="fixed"] .desk--p1 .ic,
+html[data-miya-desk-layout="fixed"] .foot__dock-item {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html.is-fixed-app-edit-mode .desk--p1 .ic,
+html.is-fixed-app-edit-mode .foot__dock-item {
+  cursor: grab;
+}
+
+html.is-fixed-app-edit-mode .desk--p1 .ic:active,
+html.is-fixed-app-edit-mode .foot__dock-item:active {
+  cursor: grabbing;
+}
+
+.mifa-press .ic__box,
+.mifa-press .foot__dock-btn {
+  transform: scale(0.94);
+  transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.mifa-drag-source {
+  opacity: 0.28;
+  pointer-events: none;
+}
+
+.mifa-ghost {
+  position: fixed !important;
+  left: 0;
+  top: 0;
+  z-index: 10040;
+  margin: 0;
+  pointer-events: none;
+  opacity: 0.92;
+  transform-origin: top left;
+  filter: drop-shadow(0 14px 28px rgba(30, 34, 42, 0.26));
+  will-change: transform;
+}
+
+.mifa-drop-target .ic__box,
+.mifa-drop-target .foot__dock-btn {
+  box-shadow:
+    0 0 0 2px rgba(180, 150, 90, 0.55),
+    0 8px 20px rgba(180, 150, 90, 0.14);
+  transform: scale(1.06);
+}
+
+.mifa-bar {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  z-index: 10030;
+  display: none;
+  align-items: center;
+  gap: 9px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 10px 8px 14px;
+  border-radius: 999px;
+  background: rgba(24, 24, 28, 0.88);
+  color: #f7f7f9;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+  backdrop-filter: blur(18px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-family: "Outfit", "Noto Sans SC", "PingFang SC", sans-serif;
+  font-size: 11px;
+}
+.mifa-bar.is-on { display: flex; }
+.mifa-bar__copy { opacity: 0.9; }
+.mifa-bar__btn {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: transparent;
+  color: #f7f7f9;
+  padding: 5px 10px;
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.mifa-bar__btn--done {
+  background: #f7f7f9;
+  border-color: #f7f7f9;
+  color: #17171b;
+}
