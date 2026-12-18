@@ -97,6 +97,8 @@
   var roomViewportResetTimer = null;
   var roomViewportLifecycleBound = false;
   var stickerSuggestTimer = null;
+  var stickerSuggestSeq = 0;
+  var stickerSuggestHashCache = Object.create(null);
 
   function isIOSChat() {
     return document.documentElement.classList.contains('is-ios');
@@ -3933,6 +3935,7 @@ var COMPOSE_PLUS_SVG =
   }
 
   function hideStickerSuggest() {
+    stickerSuggestSeq += 1;
     var panel = $('qq-room-sticker-suggest');
     if (!panel) return;
     panel.hidden = true;
@@ -3946,21 +3949,123 @@ var COMPOSE_PLUS_SVG =
     if (!kw) return [];
     var q = kw.toLowerCase();
     var hits = [];
+    var seen = {};
     store.getAllEmojiItemsFlat().forEach(function (row) {
       var it = row && row.item;
       if (!it) return;
       var name = String(it.name || '').trim();
       if (!name) return;
-      if (name.indexOf(kw) >= 0 || name.toLowerCase().indexOf(q) >= 0) hits.push(it);
+      if (name.indexOf(kw) < 0 && name.toLowerCase().indexOf(q) < 0) return;
+      var key = name.toLowerCase();
+      var blobId = String(it.blobId || '').trim();
+      var url = String(it.url || '').trim();
+      var ids = ['n:' + key];
+      if (blobId) ids.push('b:' + blobId);
+      if (url) ids.push('u:' + url);
+      for (var di = 0; di < ids.length; di++) {
+        if (seen[ids[di]]) return;
+      }
+      for (var dj = 0; dj < ids.length; dj++) seen[ids[dj]] = 1;
+      hits.push(it);
+    });
+    hits.sort(function (a, b) {
+      var an = String(a.name || '').trim();
+      var bn = String(b.name || '').trim();
+      var ae = an === kw ? 0 : 1;
+      var be = bn === kw ? 0 : 1;
+      if (ae !== be) return ae - be;
+      if (an.length !== bn.length) return an.length - bn.length;
+      return 0;
     });
     return hits.slice(0, 8);
+  }
+
+  function stickerHashBuffer(buf) {
+    var bytes = new Uint8Array(buf);
+    var h1 = 0x811c9dc5;
+    var h2 = 0x9e3779b9;
+    for (var i = 0; i < bytes.length; i++) {
+      h1 ^= bytes[i];
+      h1 = Math.imul(h1, 16777619);
+      h2 = Math.imul(h2 ^ bytes[i], 2246822519);
+    }
+    return (h1 >>> 0).toString(16) + '-' + (h2 >>> 0).toString(16) + '-' + bytes.length;
+  }
+
+  function stickerSuggestFingerprint(it) {
+    if (!it) return Promise.resolve('');
+    var blobId = String(it.blobId || '').trim();
+    var url = String(it.url || '').trim();
+    if (blobId) {
+      if (stickerSuggestHashCache[blobId]) return stickerSuggestHashCache[blobId];
+      var p = Promise.resolve()
+        .then(function () {
+          if (!store || typeof store.getEmojiItemUrl !== 'function') throw new Error('no_url_reader');
+          return store.getEmojiItemUrl(blobId);
+        })
+        .then(function (u) {
+          if (!u) throw new Error('no_url');
+          return fetch(u);
+        })
+        .then(function (r) {
+          if (r && r.ok === false) throw new Error('fetch_failed');
+          return r.arrayBuffer();
+        })
+        .then(function (buf) {
+          return 'h:' + stickerHashBuffer(buf);
+        })
+        .catch(function () {
+          return 'b:' + blobId;
+        });
+      stickerSuggestHashCache[blobId] = p;
+      return p;
+    }
+    if (url) {
+      if (/^(blob:|data:)/i.test(url)) {
+        var cacheKey = 'u:' + url;
+        if (stickerSuggestHashCache[cacheKey]) return stickerSuggestHashCache[cacheKey];
+        var up = fetch(url)
+          .then(function (r) {
+            if (r && r.ok === false) throw new Error('fetch_failed');
+            return r.arrayBuffer();
+          })
+          .then(function (buf) {
+            return 'h:' + stickerHashBuffer(buf);
+          })
+          .catch(function () {
+            return 'u:' + url;
+          });
+        stickerSuggestHashCache[cacheKey] = up;
+        return up;
+      }
+      return Promise.resolve('u:' + url);
+    }
+    return Promise.resolve('');
+  }
+
+  function dedupeStickerSuggestionsByImage(items) {
+    return Promise.all(items.map(function (it) {
+      return stickerSuggestFingerprint(it).then(function (fp) {
+        return { it: it, fp: fp };
+      });
+    })).then(function (rows) {
+      var seenFp = {};
+      var out = [];
+      rows.forEach(function (row) {
+        var fp = row.fp;
+        if (fp && seenFp[fp]) return;
+        if (fp) seenFp[fp] = 1;
+        out.push(row.it);
+      });
+      return out;
+    });
   }
 
   function stickerSuggestKeyword(text) {
     var raw = String(text || '');
     var m = raw.match(/表情包[-－—]?\s*(.*)$/);
     if (m) return String(m[1] || '').trim();
-    if (raw.trim().length >= 2) return raw.trim();
+    if (raw.trim()) return raw.trim();
     return '';
   }
 
@@ -3968,6 +4073,7 @@ var COMPOSE_PLUS_SVG =
     var input = $('qq-room-input');
     var panel = $('qq-room-sticker-suggest');
     if (!input || !panel) return;
+    var seq = ++stickerSuggestSeq;
     var text = input.value || '';
     var hasStickerPrefix = /表情包/.test(text);
     var kw = stickerSuggestKeyword(text);
@@ -3984,7 +4090,14 @@ var COMPOSE_PLUS_SVG =
       hideStickerSuggest();
       return;
     }
-    renderStickerSuggest(hits);
+    dedupeStickerSuggestionsByImage(hits).then(function (unique) {
+      if (seq !== stickerSuggestSeq) return;
+      if (!unique.length) {
+        hideStickerSuggest();
+        return;
+      }
+      renderStickerSuggest(unique);
+    });
   }
 
   function scheduleStickerSuggestUpdate() {
@@ -4024,6 +4137,7 @@ var COMPOSE_PLUS_SVG =
           input.style.height = 'auto';
         }
         hideStickerSuggest();
+        if (isEmojiPanelVisible()) closeEmojiPanel();
         sendMessage(payload).catch(function () { toast('发送失败'); });
       });
     });
@@ -4120,6 +4234,7 @@ var COMPOSE_PLUS_SVG =
         if (url) payload.stickerUrl = url;
         if (blob) payload.stickerBlobId = blob;
         sendMessage(payload).catch(function () { toast('发送失败'); });
+        if (isEmojiPanelVisible()) closeEmojiPanel();
       });
     });
   }
